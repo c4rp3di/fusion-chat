@@ -254,6 +254,8 @@ class AjustesActivity : AppCompatActivity() {
         anadir(nota("Solo modelos Gemma. El modelo decide cuándo usarlas."))
         interruptor("Calculadora", Ajustes.herramientaCalculadora) { Ajustes.herramientaCalculadora = it }
         interruptor("Fecha y hora", Ajustes.herramientaFecha) { Ajustes.herramientaFecha = it }
+        interruptor("Leer páginas web", Ajustes.herramientaWeb,
+            "Necesita internet. La web que visites verá tu dirección IP.") { Ajustes.herramientaWeb = it }
     }
 
     private fun seccionGeneracion() {
