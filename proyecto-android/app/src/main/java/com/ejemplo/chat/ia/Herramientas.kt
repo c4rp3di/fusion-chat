@@ -37,7 +37,21 @@ class HerramientaFecha(private val alUsar: (String) -> Unit) : ToolSet {
         return texto
     }
 
-    @Tool(description = "Calcula los días que hay entre dos fechas.")
+    @Tool(description = "Días que faltan desde HOY hasta una fecha (negativo si ya pasó). Úsala siempre que una de las fechas sea hoy.")
+    fun diasHasta(
+        @ToolParam(description = "Fecha de destino, formato AAAA-MM-DD") fecha: String
+    ): String {
+        val hoy = LocalDate.now()
+        val resultado = try {
+            "${ChronoUnit.DAYS.between(hoy, LocalDate.parse(fecha))} días"
+        } catch (e: Exception) {
+            "Error: la fecha debe tener el formato AAAA-MM-DD"
+        }
+        alUsar("Días desde hoy ($hoy) hasta $fecha → $resultado")
+        return resultado
+    }
+
+    @Tool(description = "Días entre dos fechas que el usuario ha indicado. Si una es hoy, usa la herramienta de días hasta una fecha.")
     fun diasEntre(
         @ToolParam(description = "Fecha inicial, formato AAAA-MM-DD") desde: String,
         @ToolParam(description = "Fecha final, formato AAAA-MM-DD") hasta: String
