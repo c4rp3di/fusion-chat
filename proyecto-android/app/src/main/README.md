@@ -32,4 +32,4 @@ El editor v10 publica `native/` en `app/src/main/native/`; `build.gradle` detect
 Icono: `res/mipmap-xxxhdpi/ic_launcher.png` (el editor genera los demás tamaños).
 
 ## Herramientas (solo Gemma)
-Calculadora y fecha, activables en Ajustes. Código en `ia/Herramientas.kt`.
+Calculadora, fecha y lectura de páginas web (desactivada por defecto), en Ajustes. Código en `ia/Herramientas.kt` e `ia/HerramientaWeb.kt`.
