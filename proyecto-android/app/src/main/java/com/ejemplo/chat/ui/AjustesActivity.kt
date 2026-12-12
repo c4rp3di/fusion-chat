@@ -254,8 +254,8 @@ class AjustesActivity : AppCompatActivity() {
         anadir(nota("Solo modelos Gemma. El modelo decide cuándo usarlas."))
         interruptor("Calculadora", Ajustes.herramientaCalculadora) { Ajustes.herramientaCalculadora = it }
         interruptor("Fecha y hora", Ajustes.herramientaFecha) { Ajustes.herramientaFecha = it }
-        interruptor("Leer páginas web", Ajustes.herramientaWeb,
-            "Necesita internet. La web que visites verá tu dirección IP.") { Ajustes.herramientaWeb = it }
+        interruptor("Buscar y leer en internet", Ajustes.herramientaWeb,
+            "Necesita internet. Las búsquedas van a DuckDuckGo y cada web verá tu dirección IP.") { Ajustes.herramientaWeb = it }
     }
 
     private fun seccionGeneracion() {
@@ -318,8 +318,8 @@ class AjustesActivity : AppCompatActivity() {
             "Solo llama.cpp. Cuánto texto recuerda (conversación + adjuntos). Más contexto = más memoria y prompts más lentos. Se aplica al recargar el modelo.") {
             Ajustes.contexto = opcionesCtx[it]
         }
-        selector("Motor de los modelos LiteRT (Gemma 4)", listOf("Automático (GPU y si falla, CPU)", "Solo CPU", "Solo GPU"), Ajustes.backendLiteRT,
-            "Si la GPU da errores o va lenta en tu móvil, elige «Solo CPU». Se aplica al recargar el modelo.") {
+        selector("Motor de los modelos LiteRT (Gemma 4)", listOf("Automático (CPU)", "Solo CPU", "Solo GPU"), Ajustes.backendLiteRT,
+            "La GPU puede ser más rápida, pero Gemma 4 puede equivocar cifras al usarla. Se aplica al recargar el modelo.") {
             Ajustes.backendLiteRT = it
         }
         val opcionesInact = listOf(0, 5, 15, 30)
