@@ -61,6 +61,11 @@ object Ajustes {
         get() = bool("herr_web", false)
         set(v) { p().edit().putBoolean("herr_web", v).apply() }
 
+    /** Nombre del ZIP abierto como proyecto ("" = ninguno). */
+    var proyecto: String
+        get() = str("proyecto", "")
+        set(v) { p().edit().putString("proyecto", v).apply() }
+
     // ── Rendimiento ─────────────────────────────────────────────────────────────────────────────
     var hilos: Int
         get() = int("hilos", 4)
@@ -124,7 +129,7 @@ object Ajustes {
     }
 
     /** Cambia lo que obliga a recargar el modelo: si esta firma cambia al volver de Ajustes, se recarga. */
-    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb"
+    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto"
 
     fun restablecer() { p().edit().clear().apply() }
 
