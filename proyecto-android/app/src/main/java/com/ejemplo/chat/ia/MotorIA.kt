@@ -72,7 +72,8 @@ class MotorIA(private val context: Context) {
 
     private fun herramientas() = listOfNotNull(
         if (Ajustes.herramientaCalculadora) tool(HerramientaCalculadora(::anotarUso)) else null,
-        if (Ajustes.herramientaFecha) tool(HerramientaFecha(::anotarUso)) else null
+        if (Ajustes.herramientaFecha) tool(HerramientaFecha(::anotarUso)) else null,
+        if (Ajustes.herramientaWeb) tool(HerramientaWeb(::anotarUso)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
