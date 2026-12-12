@@ -482,11 +482,17 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun markdownBasico(texto: String): SpannableString {
-        val s = SpannableString(texto)
+        val s = android.text.SpannableStringBuilder()
+        var fin = 0
         Regex("\\*\\*(.+?)\\*\\*").findAll(texto).forEach {
-            s.setSpan(StyleSpan(Typeface.BOLD), it.range.first, it.range.last + 1, 0)
+            s.append(texto, fin, it.range.first)
+            val inicio = s.length
+            s.append(it.groupValues[1])
+            s.setSpan(StyleSpan(Typeface.BOLD), inicio, s.length, 0)
+            fin = it.range.last + 1
         }
-        return s
+        s.append(texto, fin, texto.length)
+        return SpannableString(s)
     }
 
     private fun copiar(texto: String) {
