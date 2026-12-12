@@ -1,0 +1,35 @@
+# DevChat — chat de IA local con adjuntos (solo texto)
+
+App independiente, **sin generación de imagen ni vídeo**. Identidad propia: `applicationId` `com.ejemplo.devchat`, nombre DevChat,
+icono con `</>` y acento verde azulado. Namespace interno `com.ejemplo.chat` (no cambiar: de él dependen los nombres JNI).
+
+## Modelos (todos entienden y escriben bien en español)
+| Modelo | Motor | Tamaño | Notas |
+|---|---|---|---|
+| **Llama 3.2 3B Instruct** (Q4_K_M) | llama.cpp | 2.0 GB | recomendado; SHA-256 verificado al descargar |
+| Llama 3.2 1B Instruct (Q4_K_M) | llama.cpp | 0.8 GB | ligero, menos preciso; revisión fijada |
+| **Gemma 4 E2B** | LiteRT-LM | 2.6 GB | ve imágenes (+ OCR) |
+| Gemma 4 E4B | LiteRT-LM | ~3.7 GB | ve imágenes (+ OCR); necesita mucha RAM libre |
+Se han quitado Qwen 3, Qwen 2.5, SmolLM2 y DeepSeek-R1-Distill-Qwen (respondían en chino o en inglés).
+Por defecto hay una instrucción del sistema que pide responder siempre en español (editable en Ajustes).
+
+## Ajustes (⚙ en la barra superior)
+- **Dispositivo**: RAM, almacenamiento, extensiones de CPU y recomendación de tamaño de modelo.
+- **Generación**: tokens máximos, temperatura, top-p, penalización de repetición (llama.cpp), instrucciones del sistema con plantillas, ver/ocultar razonamiento.
+- **Rendimiento**: hilos, tamaño de contexto (con su coste en memoria), CPU/GPU en LiteRT, liberar el modelo tras N minutos en segundo plano, pantalla encendida.
+- **Adjuntos**: límite de caracteres, % inicial/final al recortar, compactar líneas repetidas, OCR siempre o solo sin visión, tamaño de imagen.
+- **Modelos y almacenamiento**: borrar, verificar integridad, solo WiFi, borrar imágenes adjuntas.
+- **Depuración**: registro detallado de llama.cpp, ver/copiar/compartir/borrar el registro, adjuntarlo a la conversación, **benchmark** (tokens/s).
+- **Conversaciones y aspecto**: exportar a Markdown, borrar todo, tamaño de texto, tema. Botón para restablecer.
+Cambios en hilos, contexto o motor LiteRT recargan el modelo al volver al chat.
+
+## Adjuntos (＋)
+Archivos de texto (.log, .txt, .json, .kt, .xml…) e imágenes/capturas con OCR en el móvil (ML Kit, sin conexión); con Gemma 4 el modelo además ve la imagen.
+
+## Compilación
+`native/prepare_native_engines.sh` compila solo llama.cpp (CPU, arm64, `-march=armv8.6-a+fp16+dotprod+i8mm`; exige SoC con i8mm: Dimensity 9000+, Snapdragon 8 Gen 1+…).
+El editor v10 publica `native/` en `app/src/main/native/`; `build.gradle` detecta también `app/native/`. Hay que publicar los 3 archivos de `native/`.
+Icono: `res/mipmap-xxxhdpi/ic_launcher.png` (el editor genera los demás tamaños).
+
+## Herramientas (solo Gemma)
+Calculadora y fecha, activables en Ajustes. Código en `ia/Herramientas.kt`.
