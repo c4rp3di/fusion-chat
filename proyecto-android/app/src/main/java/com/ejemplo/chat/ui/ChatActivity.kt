@@ -482,7 +482,11 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun markdownBasico(original: String): SpannableString {
-        val texto = original.replace(Regex("(?m)^([ \\t]*)\\*[ \\t]+"), "$1• ")
+        val sinEnlaces = original.replace(Regex("\\[([^\\]]+)\\]\\((https?://[^)\\s]+)\\)")) {
+            val (etiqueta, url) = it.destructured
+            if (etiqueta.startsWith("http")) url else "$etiqueta ($url)"
+        }
+        val texto = sinEnlaces.replace(Regex("(?m)^([ \\t]*)\\*[ \\t]+"), "$1• ")
         val s = android.text.SpannableStringBuilder()
         var fin = 0
         Regex("\\*\\*(.+?)\\*\\*").findAll(texto).forEach {
@@ -839,6 +843,10 @@ class ChatActivity : AppCompatActivity() {
                 Regex(".*\\.(jpe?g|png|webp|bmp|gif|heic)$", RegexOption.IGNORE_CASE).matches(nombre)
             try {
                 tvEstado.text = "Leyendo $nombre…"
+                if (nombre.endsWith(".zip", ignoreCase = true)) {
+                    abrirProyecto(uri, nombre)
+                    return@launch
+                }
                 if (esImagen) adjuntarImagen(uri, nombre) else adjuntarTexto(uri, nombre)
                 mostrarAdjuntos()
             } catch (e: CancellationException) {
@@ -849,6 +857,18 @@ class ChatActivity : AppCompatActivity() {
                 tvEstado.text = "No se pudo adjuntar $nombre"
             }
         }
+    }
+
+    private suspend fun abrirProyecto(uri: Uri, nombre: String) {
+        check(!generando) { "Espera a que termine la respuesta" }
+        val cuantos = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.ejemplo.chat.ia.Proyecto.abrir(this@ChatActivity, uri)
+        }
+        Ajustes.proyecto = nombre
+        if (modeloActual != null) motor.nuevaConversacion(historialTexto())
+        tvEstado.text = "📁 $nombre abierto · $cuantos archivos"
+        val aviso = if (modeloLlamaActual != null) "Los proyectos solo funcionan con Gemma." else "Proyecto abierto. Pregunta sobre su código."
+        Toast.makeText(this, aviso, Toast.LENGTH_LONG).show()
     }
 
     private fun mostrarAdjuntos() {
