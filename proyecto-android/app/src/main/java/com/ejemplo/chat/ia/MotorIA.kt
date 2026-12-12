@@ -171,22 +171,16 @@ class MotorIA(private val context: Context) {
         return e.createConversation(ConversationConfig(initialMessages = iniciales, tools = herramientas()))
     }
 
-    // Carga el modelo (puede tardar unos segundos). Intenta GPU y cae a CPU.
+    // Carga el modelo (puede tardar unos segundos).
     suspend fun inicializar(m: Modelo, historial: List<Pair<String, String>> = emptyList()) {
         withContext(Dispatchers.IO) {
             liberar()
             val ruta = archivoDe(m).absolutePath
             val cache = context.cacheDir.path
             Ajustes.init(context)
-            val nuevo = when (Ajustes.backendLiteRT) {
-                1 -> Engine(config(ruta, cache, false, m.vision)).also { it.initialize() }   // solo CPU
-                2 -> Engine(config(ruta, cache, true, m.vision)).also { it.initialize() }    // solo GPU (sin respaldo)
-                else -> try {                                                                  // automático
-                    Engine(config(ruta, cache, true, m.vision)).also { it.initialize() }
-                } catch (e: Exception) {
-                    Engine(config(ruta, cache, false, m.vision)).also { it.initialize() }
-                }
-            }
+            // Automático = CPU: en GPU, Gemma 4 puede alterar cifras al copiarlas. La GPU queda como opción manual.
+            val gpu = Ajustes.backendLiteRT == 2
+            val nuevo = Engine(config(ruta, cache, gpu, m.vision)).also { it.initialize() }
             engine = nuevo
             conversacion = crearConversacion(nuevo, historial)
         }
