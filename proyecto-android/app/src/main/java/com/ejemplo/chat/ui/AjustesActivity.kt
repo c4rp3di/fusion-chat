@@ -256,6 +256,14 @@ class AjustesActivity : AppCompatActivity() {
         interruptor("Fecha y hora", Ajustes.herramientaFecha) { Ajustes.herramientaFecha = it }
         interruptor("Buscar y leer en internet", Ajustes.herramientaWeb,
             "Necesita internet. Las búsquedas van a DuckDuckGo y cada web verá tu dirección IP.") { Ajustes.herramientaWeb = it }
+        if (Ajustes.proyecto.isNotEmpty()) {
+            anadir(nota("Proyecto abierto: ${Ajustes.proyecto}"))
+            anadir(boton("Cerrar proyecto") {
+                com.ejemplo.chat.ia.Proyecto.cerrar(this)
+                Ajustes.proyecto = ""
+                construir()
+            })
+        } else anadir(nota("Para abrir un proyecto, adjunta un archivo .zip desde el chat."))
     }
 
     private fun seccionGeneracion() {
