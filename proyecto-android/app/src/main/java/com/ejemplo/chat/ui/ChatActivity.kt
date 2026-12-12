@@ -481,7 +481,8 @@ class ChatActivity : AppCompatActivity() {
         contenedor.addView(fila)
     }
 
-    private fun markdownBasico(texto: String): SpannableString {
+    private fun markdownBasico(original: String): SpannableString {
+        val texto = original.replace(Regex("(?m)^([ \\t]*)\\*[ \\t]+"), "$1• ")
         val s = android.text.SpannableStringBuilder()
         var fin = 0
         Regex("\\*\\*(.+?)\\*\\*").findAll(texto).forEach {
