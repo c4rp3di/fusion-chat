@@ -70,12 +70,19 @@ class MotorIA(private val context: Context) {
         alUsarHerramienta?.invoke(texto)
     }
 
+    /** Pide al usuario que acepte lo que el asistente quiere guardar. Se llama fuera del hilo principal. */
+    var confirmar: ((String) -> Boolean)? = null
+
+    private fun pedirConfirmacion(texto: String): Boolean =
+        if (!Ajustes.confirmarMemoria) true else (confirmar?.invoke(texto) ?: false)
+
     private fun herramientas() = listOfNotNull(
         if (Ajustes.herramientaCalculadora) tool(HerramientaCalculadora(::anotarUso)) else null,
         if (Ajustes.herramientaFecha) tool(HerramientaFecha(::anotarUso)) else null,
         if (Ajustes.herramientaWeb) tool(HerramientaWeb(::anotarUso)) else null,
         if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso)) else null,
-        if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null
+        if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null,
+        if (Ajustes.memoriaActiva) tool(HerramientaMemoria(context, ::anotarUso, ::pedirConfirmacion)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
