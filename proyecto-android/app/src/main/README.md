@@ -32,4 +32,4 @@ El editor v10 publica `native/` en `app/src/main/native/`; `build.gradle` detect
 Icono: `res/mipmap-xxxhdpi/ic_launcher.png` (el editor genera los demás tamaños).
 
 ## Herramientas (solo Gemma)
-Calculadora, fecha y lectura de páginas web (desactivada por defecto), en Ajustes. Al adjuntar un `.zip` se abre como proyecto (listar, buscar y leer; solo lectura). Los enlaces de las respuestas se abren en el navegador, en una ventana nueva. Código en `ia/Herramientas.kt` e `ia/HerramientaWeb.kt`.
+Calculadora, fecha y lectura de páginas web (desactivada por defecto), en Ajustes. Al adjuntar un `.zip` se abre como proyecto (listar, buscar y leer; solo lectura). Conocimiento local (Ajustes › Conocimiento): documentos largos o ZIP troceados e indexados (SQLite FTS4) que Gemma consulta entre conversaciones; un adjunto que no cabe en el contexto se guarda ahí. Los enlaces de las respuestas se abren en el navegador, en una ventana nueva. Código en `ia/Herramientas.kt` e `ia/HerramientaWeb.kt`.
