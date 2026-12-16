@@ -908,6 +908,14 @@ class ChatActivity : AppCompatActivity() {
 
     private suspend fun adjuntarTexto(uri: Uri, nombre: String) {
         val (texto, cortadoLectura) = withContext(Dispatchers.IO) { leerTexto(uri) }
+        // Si no cabe en el contexto, se guarda en el Conocimiento y el asistente lo consulta por partes.
+        val libre = limiteCaracteres() - adjuntos.sumOf { it.bloque?.length ?: 0 }
+        if (Ajustes.herramientaConocimiento && modeloLlamaActual == null && (cortadoLectura || texto.length > libre)) {
+            val partes = withContext(Dispatchers.IO) { com.ejemplo.chat.ia.Conocimiento.anadirTexto(this@ChatActivity, nombre, texto) }
+            adjuntos.add(Adjunto(nombre, "guardado en Conocimiento · $partes partes",
+                "[[ADJ:$nombre]]\nArchivo largo («$nombre», $partes partes) guardado en el conocimiento. Consúltalo con buscarConocimiento, esquemaDocumento y leerParte; no lo des por leído sin consultarlo.\n[[/ADJ]]", null))
+            return
+        }
         agregarAdjuntoTexto(nombre, texto, cortadoLectura)
     }
 
