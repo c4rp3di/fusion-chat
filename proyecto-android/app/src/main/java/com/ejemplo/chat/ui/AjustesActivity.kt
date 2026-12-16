@@ -260,7 +260,7 @@ class AjustesActivity : AppCompatActivity() {
         if (uris.isNotEmpty()) importarConocimiento(uris)
     }
 
-    private val selectorExportar = registerForActivityResult(ActivityResultContracts.CreateDocument()) { uri ->
+    private val selectorExportar = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) lifecycleScope.launch {
             val mensaje = try {
                 withContext(Dispatchers.IO) {
