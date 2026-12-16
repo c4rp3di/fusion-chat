@@ -74,7 +74,8 @@ class MotorIA(private val context: Context) {
         if (Ajustes.herramientaCalculadora) tool(HerramientaCalculadora(::anotarUso)) else null,
         if (Ajustes.herramientaFecha) tool(HerramientaFecha(::anotarUso)) else null,
         if (Ajustes.herramientaWeb) tool(HerramientaWeb(::anotarUso)) else null,
-        if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso)) else null
+        if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso)) else null,
+        if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
