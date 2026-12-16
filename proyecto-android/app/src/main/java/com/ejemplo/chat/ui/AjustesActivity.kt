@@ -260,6 +260,21 @@ class AjustesActivity : AppCompatActivity() {
         if (uris.isNotEmpty()) importarConocimiento(uris)
     }
 
+    private val selectorExportar = registerForActivityResult(ActivityResultContracts.CreateDocument()) { uri ->
+        if (uri != null) lifecycleScope.launch {
+            val mensaje = try {
+                withContext(Dispatchers.IO) {
+                    val salida = contentResolver.openOutputStream(uri) ?: error("No se pudo escribir el archivo")
+                    "Exportado con ${com.ejemplo.chat.ia.Proyecto.exportar(this@AjustesActivity, salida)} archivos cambiados."
+                }
+            } catch (e: Exception) {
+                DebugLog.log("PROYECTO", "⚠ exportar: ${e.javaClass.simpleName}: ${e.message}")
+                "Error al exportar: ${e.message ?: e.javaClass.simpleName}"
+            }
+            Toast.makeText(this@AjustesActivity, mensaje, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun importarConocimiento(uris: List<android.net.Uri>) {
         Toast.makeText(this, "Importando…", Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
@@ -426,6 +441,16 @@ class AjustesActivity : AppCompatActivity() {
             "Necesita internet. Las búsquedas van a DuckDuckGo y cada web verá tu dirección IP.") { Ajustes.herramientaWeb = it }
         if (Ajustes.proyecto.isNotEmpty()) {
             anadir(nota("Proyecto abierto: ${Ajustes.proyecto}"))
+            val cambios = com.ejemplo.chat.ia.Proyecto.resumenCambios(this)
+            if (cambios.isNotEmpty()) {
+                anadir(nota("Cambios aceptados en la copia (el ZIP original no se toca):\n" + cambios.joinToString("\n")))
+                anadir(boton("Exportar el proyecto con los cambios") { selectorExportar.launch("proyecto_modificado.zip") })
+                anadir(boton("Descartar los cambios") {
+                    AlertDialog.Builder(this).setMessage("¿Descartar ${cambios.size} cambios?")
+                        .setPositiveButton("Descartar") { _, _ -> com.ejemplo.chat.ia.Proyecto.descartarCambios(this); construir() }
+                        .setNegativeButton("Cancelar", null).show()
+                })
+            }
             anadir(boton("Cerrar proyecto") {
                 com.ejemplo.chat.ia.Proyecto.cerrar(this)
                 Ajustes.proyecto = ""
