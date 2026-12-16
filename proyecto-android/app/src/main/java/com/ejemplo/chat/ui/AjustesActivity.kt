@@ -117,6 +117,7 @@ class AjustesActivity : AppCompatActivity() {
         seccionGeneracion()
         seccionHerramientas()
         seccionConocimiento()
+        seccionGitHub()
         seccionRendimiento()
         seccionAdjuntos()
         seccionModelos()
@@ -290,6 +291,78 @@ class AjustesActivity : AppCompatActivity() {
         anadir(nota("$docs documentos · $partes partes"))
         anadir(boton("Añadir archivos o ZIP") { selectorConocimiento.launch(arrayOf("*/*")) })
         if (docs > 0) anadir(boton("Quitar documentos…") { dialogoQuitarConocimiento() })
+    }
+
+    private fun seccionGitHub() {
+        titulo("GitHub (solo lectura)")
+        anadir(nota("Importa un repositorio al Conocimiento. Crea en GitHub un token «fine-grained» limitado a ese repositorio, con el permiso Contents: Read-only. Se guarda cifrado en este móvil y el modelo nunca lo ve."))
+        val listo = com.ejemplo.chat.ia.GitHub.configurado(this)
+        if (listo) anadir(nota("Repositorio: ${Ajustes.githubRepo}" + (if (Ajustes.githubRama.isNotEmpty()) " (rama ${Ajustes.githubRama})" else "") + " · token guardado"))
+        anadir(boton(if (listo) "Cambiar repositorio o token" else "Configurar repositorio y token") { dialogoGitHub() })
+        if (listo) {
+            anadir(boton("Probar conexión") { ejecutarGitHub("Probando…") { com.ejemplo.chat.ia.GitHub.probar(this) } })
+            anadir(boton("Importar o actualizar en el Conocimiento") {
+                ejecutarGitHub("Descargando el repositorio…") {
+                    val r = com.ejemplo.chat.ia.GitHub.sincronizar(this)
+                    "Importados ${r.documentos} archivos (${r.partes} partes)." +
+                        if (r.omitidos > 0) "\nOmitidos ${r.omitidos}: binarios, muy grandes o de más." else ""
+                }
+            })
+            anadir(boton("Olvidar token y repositorio") {
+                com.ejemplo.chat.ia.Secretos.borrar(this, com.ejemplo.chat.ia.GitHub.CLAVE_TOKEN)
+                Ajustes.githubRepo = ""; Ajustes.githubRama = ""
+                construir()
+            })
+        }
+    }
+
+    private fun ejecutarGitHub(aviso: String, tarea: () -> String) {
+        Toast.makeText(this, aviso, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val resultado = try {
+                withContext(Dispatchers.IO) { tarea() }
+            } catch (e: Exception) {
+                DebugLog.log("GITHUB", "⚠ ${e.javaClass.simpleName}: ${e.message}")
+                "Error: ${e.message ?: e.javaClass.simpleName}"
+            }
+            AlertDialog.Builder(this@AjustesActivity).setMessage(resultado).setPositiveButton("Aceptar", null).show()
+            construir()
+        }
+    }
+
+    private fun dialogoGitHub() {
+        val dp = resources.displayMetrics.density
+        fun campo(pista: String, texto: String = "") = EditText(this).apply { hint = pista; setText(texto); setSingleLine() }
+        val repo = campo("usuario/repositorio", Ajustes.githubRepo)
+        val rama = campo("rama (vacío = la principal)", Ajustes.githubRama)
+        val token = campo(if (com.ejemplo.chat.ia.GitHub.configurado(this)) "Token guardado (vacío = mantenerlo)" else "Token github_pat_…")
+        token.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(repo); addView(rama); addView(token)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Repositorio de GitHub")
+            .setView(caja)
+            .setPositiveButton("Guardar") { _, _ ->
+                val r = repo.text.toString().trim().removePrefix("https://github.com/").removeSuffix(".git").trim('/')
+                val b = rama.text.toString().trim()
+                val t = token.text.toString().trim()
+                when {
+                    !com.ejemplo.chat.ia.GitHub.repoValido(r) -> Toast.makeText(this, "Escribe el repositorio como usuario/repositorio", Toast.LENGTH_LONG).show()
+                    !com.ejemplo.chat.ia.GitHub.ramaValida(b) -> Toast.makeText(this, "Nombre de rama no válido", Toast.LENGTH_LONG).show()
+                    t.isEmpty() && !com.ejemplo.chat.ia.GitHub.configurado(this) -> Toast.makeText(this, "Falta el token", Toast.LENGTH_LONG).show()
+                    else -> {
+                        Ajustes.githubRepo = r; Ajustes.githubRama = b
+                        if (t.isNotEmpty()) com.ejemplo.chat.ia.Secretos.guardar(this, com.ejemplo.chat.ia.GitHub.CLAVE_TOKEN, t)
+                        if (t.startsWith("ghp_")) Toast.makeText(this, "Ese es un token clásico, con permisos amplios. Es más seguro uno fine-grained.", Toast.LENGTH_LONG).show()
+                        construir()
+                    }
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun dialogoQuitarConocimiento() {
