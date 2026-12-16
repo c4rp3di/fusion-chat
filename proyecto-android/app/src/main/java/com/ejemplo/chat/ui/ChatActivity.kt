@@ -97,7 +97,7 @@ class ChatActivity : AppCompatActivity() {
         LlamaCppNative.estaDisponible() // activa pronto el registro nativo (stdout/stderr + crashes)
         LlamaCppNative.fijarNivelLog(Ajustes.logDetallado)
         motor = MotorIA(this)
-        motor.confirmar = { texto ->
+        motor.confirmar = { titulo, texto ->
             val respuesta = java.util.concurrent.CompletableFuture<Boolean>()
             var dialogo: androidx.appcompat.app.AlertDialog? = null
             runOnUiThread {
@@ -105,10 +105,10 @@ class ChatActivity : AppCompatActivity() {
                     respuesta.complete(false)
                 } else {
                     dialogo = androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle("El asistente quiere guardar")
+                        .setTitle(titulo)
                         .setMessage(texto)
                         .setCancelable(false)
-                        .setPositiveButton("Guardar") { _, _ -> respuesta.complete(true) }
+                        .setPositiveButton(if ("cambio" in titulo) "Aplicar a la copia" else "Guardar") { _, _ -> respuesta.complete(true) }
                         .setNegativeButton("No") { _, _ -> respuesta.complete(false) }
                         .show()
                 }
@@ -915,6 +915,7 @@ class ChatActivity : AppCompatActivity() {
 
     private suspend fun abrirProyecto(uri: Uri, nombre: String) {
         check(!generando) { "Espera a que termine la respuesta" }
+        check(com.ejemplo.chat.ia.Proyecto.cuantosCambios(this) == 0) { "Hay cambios sin exportar en el proyecto actual. Expórtalos o descártalos en Ajustes › Herramientas." }
         val cuantos = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             com.ejemplo.chat.ia.Proyecto.abrir(this@ChatActivity, uri)
         }
