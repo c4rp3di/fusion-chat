@@ -97,6 +97,29 @@ class ChatActivity : AppCompatActivity() {
         LlamaCppNative.estaDisponible() // activa pronto el registro nativo (stdout/stderr + crashes)
         LlamaCppNative.fijarNivelLog(Ajustes.logDetallado)
         motor = MotorIA(this)
+        motor.confirmar = { texto ->
+            val respuesta = java.util.concurrent.CompletableFuture<Boolean>()
+            var dialogo: androidx.appcompat.app.AlertDialog? = null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    respuesta.complete(false)
+                } else {
+                    dialogo = androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("El asistente quiere guardar")
+                        .setMessage(texto)
+                        .setCancelable(false)
+                        .setPositiveButton("Guardar") { _, _ -> respuesta.complete(true) }
+                        .setNegativeButton("No") { _, _ -> respuesta.complete(false) }
+                        .show()
+                }
+            }
+            try {
+                respuesta.get(90, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: Exception) {
+                runOnUiThread { dialogo?.dismiss() }
+                false
+            }
+        }
         motor.alUsarHerramienta = { uso -> runOnUiThread { tvEstado.text = "🔧 $uso" } }
         llamaManager = LlamaCppModelManager(this)
 
@@ -169,8 +192,13 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /** Instrucciones del sistema (Ajustes): se anteponen al primer mensaje del usuario de la conversación. */
-    private fun conSistema(texto: String): String =
-        if (Ajustes.usarSistema && Ajustes.promptSistema.isNotBlank()) "Instrucciones: ${Ajustes.promptSistema.trim()}\n\n$texto" else texto
+    private fun conSistema(texto: String): String {
+        val antes = mutableListOf<String>()
+        if (Ajustes.usarSistema && Ajustes.promptSistema.isNotBlank()) antes.add("Instrucciones: ${Ajustes.promptSistema.trim()}")
+        if (Ajustes.memoriaActiva && Ajustes.memoria.isNotBlank())
+            antes.add("Memoria (datos que el usuario quiere que recuerdes; úsalos solo si vienen al caso):\n${Ajustes.memoria.trim()}")
+        return if (antes.isEmpty()) texto else antes.joinToString("\n\n") + "\n\n" + texto
+    }
 
     private val regexAdjunto = Regex("\\[\\[ADJ:(.*?)\\]\\]\\n(.*?)\\n\\[\\[/ADJ\\]\\]\\n?", RegexOption.DOT_MATCHES_ALL)
     private val regexUsoHerramienta = Regex("(?m)^🔧 Herramienta · .*$")
