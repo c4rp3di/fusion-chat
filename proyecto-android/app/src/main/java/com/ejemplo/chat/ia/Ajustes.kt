@@ -70,6 +70,14 @@ object Ajustes {
         get() = bool("herr_conocimiento", true)
         set(v) { p().edit().putBoolean("herr_conocimiento", v).apply() }
 
+    /** Repositorio de GitHub («usuario/repositorio») y rama; el token va cifrado en [Secretos]. */
+    var githubRepo: String
+        get() = str("github_repo", "")
+        set(v) { p().edit().putString("github_repo", v).apply() }
+    var githubRama: String
+        get() = str("github_rama", "")
+        set(v) { p().edit().putString("github_rama", v).apply() }
+
     // ── Rendimiento ─────────────────────────────────────────────────────────────────────────────
     var hilos: Int
         get() = int("hilos", 4)
