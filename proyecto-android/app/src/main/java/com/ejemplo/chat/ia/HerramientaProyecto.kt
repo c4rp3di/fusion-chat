@@ -82,6 +82,17 @@ object Proyecto {
         return cambios.keys.sorted().map { "$it · ${if (it in existentes) "modificado" else "nuevo"}" }
     }
 
+    /** Prepara el ZIP con los cambios en la carpeta de entregas, para mostrarlo en el chat. */
+    fun entregar(c: Context): File {
+        check(archivo(c).exists()) { "No hay ningún proyecto abierto" }
+        check(cuantosCambios(c) > 0) { "No hay cambios aceptados que exportar" }
+        val base = Ajustes.proyecto.removeSuffix(".zip").ifBlank { "proyecto" }
+        Entregas.carpeta(c).mkdirs()
+        val f = File(Entregas.carpeta(c), Entregas.nombreSeguro("${base}_modificado.zip"))
+        f.outputStream().use { exportar(c, it) }
+        return f
+    }
+
     /** Escribe un ZIP con el proyecto original más los cambios aceptados. Devuelve cuántos archivos cambian. */
     fun exportar(c: Context, destino: OutputStream): Int {
         val cambios = cargarCambios(c)
@@ -264,7 +275,8 @@ object Proyecto {
 class HerramientaProyecto(
     private val c: Context,
     private val alUsar: (String) -> Unit,
-    private val confirmar: (String) -> Boolean
+    private val confirmar: (String) -> Boolean,
+    private val entregar: (File) -> Unit
 ) : ToolSet {
     @Tool(description = "Lista los archivos del proyecto que el usuario ha abierto.")
     fun listarArchivos(
@@ -294,6 +306,13 @@ class HerramientaProyecto(
         @ToolParam(description = "Ruta del archivo nuevo, por ejemplo ia/Ayuda.kt") ruta: String,
         @ToolParam(description = "Contenido completo del archivo") contenido: String
     ): String = hacer("Proponiendo crear $ruta") { Proyecto.crearArchivo(c, ruta, contenido, confirmar) }
+
+    @Tool(description = "Entrega al usuario, dentro del chat, el proyecto como ZIP con los cambios aceptados, para que lo guarde o lo comparta. Úsala cuando el usuario pida el ZIP o el resultado final.")
+    fun exportarProyecto(): String = hacer("Preparando el ZIP del proyecto") {
+        val f = Proyecto.entregar(c)
+        entregar(f)
+        "ZIP preparado: ${f.name}. El usuario lo verá en el chat para guardarlo o compartirlo; no hace falta que lo repitas."
+    }
 
     private fun hacer(aviso: String, tarea: () -> String): String {
         alUsar(aviso.trim())
