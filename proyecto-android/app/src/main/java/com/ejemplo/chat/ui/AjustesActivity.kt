@@ -437,6 +437,8 @@ class AjustesActivity : AppCompatActivity() {
         anadir(nota("Solo modelos Gemma. El modelo decide cuándo usarlas."))
         interruptor("Calculadora", Ajustes.herramientaCalculadora) { Ajustes.herramientaCalculadora = it }
         interruptor("Fecha y hora", Ajustes.herramientaFecha) { Ajustes.herramientaFecha = it }
+        interruptor("Entregar archivos en el chat", Ajustes.herramientaEntrega,
+            "El asistente puede dejar en el chat archivos o el ZIP del proyecto, para guardarlos o compartirlos.") { Ajustes.herramientaEntrega = it }
         interruptor("Buscar y leer en internet", Ajustes.herramientaWeb,
             "Necesita internet. Las búsquedas van a DuckDuckGo y cada web verá tu dirección IP.") { Ajustes.herramientaWeb = it }
         if (Ajustes.proyecto.isNotEmpty()) {
