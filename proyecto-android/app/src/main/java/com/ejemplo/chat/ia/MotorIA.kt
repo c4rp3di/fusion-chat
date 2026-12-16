@@ -61,6 +61,14 @@ class MotorIA(private val context: Context) {
 
     /** Herramientas usadas en la respuesta en curso. */
     val usosHerramientas = java.util.concurrent.CopyOnWriteArrayList<String>()
+    /** Archivos entregados en la respuesta en curso, como líneas para el mensaje. */
+    val entregas = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+    private fun anotarEntrega(f: java.io.File) {
+        entregas.add(Entregas.linea(f))
+        anotarUso("Archivo preparado: ${f.name}")
+    }
+
     /** Aviso para la interfaz; se llama fuera del hilo principal. */
     var alUsarHerramienta: ((String) -> Unit)? = null
 
@@ -83,9 +91,10 @@ class MotorIA(private val context: Context) {
         if (Ajustes.herramientaCalculadora) tool(HerramientaCalculadora(::anotarUso)) else null,
         if (Ajustes.herramientaFecha) tool(HerramientaFecha(::anotarUso)) else null,
         if (Ajustes.herramientaWeb) tool(HerramientaWeb(::anotarUso)) else null,
-        if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso, ::pedirCambio)) else null,
+        if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso, ::pedirCambio, ::anotarEntrega)) else null,
         if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null,
-        if (Ajustes.memoriaActiva) tool(HerramientaMemoria(context, ::anotarUso, ::pedirConfirmacion)) else null
+        if (Ajustes.memoriaActiva) tool(HerramientaMemoria(context, ::anotarUso, ::pedirConfirmacion)) else null,
+        if (Ajustes.herramientaEntrega) tool(HerramientaEntrega(context, ::anotarUso, ::anotarEntrega)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
@@ -208,6 +217,7 @@ class MotorIA(private val context: Context) {
     fun generar(prompt: String, rutaImagen: String? = null): Flow<String> {
         val c = conversacion ?: throw IllegalStateException("Llama a inicializar() antes de generar()")
         usosHerramientas.clear()
+        entregas.clear()
         val flujo = if (rutaImagen != null) {
             c.sendMessageAsync(Contents.of(Content.ImageFile(rutaImagen), Content.Text(prompt)))
         } else {
