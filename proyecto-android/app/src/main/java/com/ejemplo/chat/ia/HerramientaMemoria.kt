@@ -94,7 +94,7 @@ class HerramientaMemoria(
     }
 }
 
-/** Búsqueda de texto en las conversaciones guardadas (filesDir/conversaciones/*.json). */
+/** Búsqueda de texto en las conversaciones guardadas (archivos .json de la carpeta conversaciones). */
 object Conversaciones {
     private val bloqueAdjunto = Regex("\\[\\[ADJ:.*?\\]\\]\\n.*?\\n\\[\\[/ADJ\\]\\]\\n?", RegexOption.DOT_MATCHES_ALL)
     private val bloqueImagen = Regex("\\[\\[IMG:.*?\\]\\]\\n?")
