@@ -30,7 +30,11 @@ import com.ejemplo.chat.ia.llama.LlamaCppModelManager
 import com.ejemplo.chat.ia.llama.LlamaCppNative
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.switchmaterial.SwitchMaterial
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.activity.result.contract.ActivityResultContracts
+import com.ejemplo.chat.ia.Conocimiento
 import org.json.JSONArray
 import java.io.File
 import java.util.Locale
@@ -112,6 +116,7 @@ class AjustesActivity : AppCompatActivity() {
         seccionDispositivo()
         seccionGeneracion()
         seccionHerramientas()
+        seccionConocimiento()
         seccionRendimiento()
         seccionAdjuntos()
         seccionModelos()
@@ -248,6 +253,59 @@ class AjustesActivity : AppCompatActivity() {
     }
 
     // ───────────────────────── 2. Generación ─────────────────────────
+
+    private val selectorConocimiento = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) importarConocimiento(uris)
+    }
+
+    private fun importarConocimiento(uris: List<android.net.Uri>) {
+        Toast.makeText(this, "Importando…", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            var docs = 0; var partes = 0; var omitidos = 0
+            val errores = mutableListOf<String>()
+            withContext(Dispatchers.IO) {
+                uris.forEach { u ->
+                    try {
+                        val r = Conocimiento.importar(this@AjustesActivity, u)
+                        docs += r.documentos; partes += r.partes; omitidos += r.omitidos
+                    } catch (e: Exception) {
+                        errores.add(e.message ?: e.javaClass.simpleName)
+                        DebugLog.log("CONOC", "⚠ importación: ${e.javaClass.simpleName}: ${e.message}")
+                    }
+                }
+            }
+            val resumen = "Añadidos $docs documentos ($partes partes)" +
+                (if (omitidos > 0) " · omitidos $omitidos (binarios, muy grandes o de más)" else "") +
+                (if (errores.isNotEmpty()) "\n" + errores.first() else "")
+            Toast.makeText(this@AjustesActivity, resumen, Toast.LENGTH_LONG).show()
+            construir()
+        }
+    }
+
+    private fun seccionConocimiento() {
+        titulo("Conocimiento")
+        val (docs, partes) = Conocimiento.resumen(this)
+        anadir(nota("Archivos largos, proyectos o notas que el asistente puede consultar por partes en cualquier conversación. Se guardan solo en este móvil. Solo Gemma."))
+        interruptor("Usar el conocimiento", Ajustes.herramientaConocimiento) { Ajustes.herramientaConocimiento = it }
+        anadir(nota("$docs documentos · $partes partes"))
+        anadir(boton("Añadir archivos o ZIP") { selectorConocimiento.launch(arrayOf("*/*")) })
+        if (docs > 0) anadir(boton("Quitar documentos…") { dialogoQuitarConocimiento() })
+    }
+
+    private fun dialogoQuitarConocimiento() {
+        val lista = Conocimiento.listarDocs(this)
+        val marcados = BooleanArray(lista.size)
+        AlertDialog.Builder(this)
+            .setTitle("Quitar documentos")
+            .setMultiChoiceItems(lista.map { "${it.nombre} (${it.partes})" }.toTypedArray(), marcados) { _, i, v -> marcados[i] = v }
+            .setPositiveButton("Quitar") { _, _ ->
+                Conocimiento.borrar(this, lista.filterIndexed { i, _ -> marcados[i] }.map { it.id })
+                construir()
+            }
+            .setNeutralButton("Quitar todo") { _, _ -> Conocimiento.vaciar(this); construir() }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
 
     private fun seccionHerramientas() {
         titulo("Herramientas")
