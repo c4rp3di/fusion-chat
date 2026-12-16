@@ -92,31 +92,45 @@ object Conocimiento {
     /** Importa un archivo de texto o un ZIP. Llamar fuera del hilo principal. */
     fun importar(c: Context, uri: Uri): Importacion {
         val nombre = nombreVisible(c, uri)
+        val entrada = c.contentResolver.openInputStream(uri) ?: error("No se pudo abrir $nombre")
+        return importarFlujo(c, entrada, nombre, quitarRaiz = false, reemplazarPrefijo = null)
+    }
+
+    /**
+     * Importa un flujo (archivo o ZIP). Con [quitarRaiz] se elimina la carpeta superior del ZIP (como en GitHub) y con
+     * [reemplazarPrefijo] se borran antes, en la misma transacción, los documentos anteriores con ese prefijo.
+     */
+    fun importarFlujo(c: Context, flujo: InputStream, nombre: String, quitarRaiz: Boolean, reemplazarPrefijo: String?): Importacion {
         var docs = 0; var partes = 0; var omitidos = 0
         val db = bd(c)
         db.beginTransaction()
         try {
-            val entrada = BufferedInputStream(c.contentResolver.openInputStream(uri) ?: error("No se pudo abrir $nombre"))
-            entrada.use { ins ->
+            BufferedInputStream(flujo).use { ins ->
                 ins.mark(8)
                 val m = ByteArray(4)
                 val n = ins.read(m)
                 ins.reset()
                 val esZip = n == 4 && m[0] == 0x50.toByte() && m[1] == 0x4B.toByte() && m[2] == 3.toByte() && m[3] == 4.toByte()
+                if (reemplazarPrefijo != null) {
+                    val viejos = db.rawQuery("SELECT id FROM doc WHERE substr(nombre, 1, ?) = ?", arrayOf(reemplazarPrefijo.length.toString(), reemplazarPrefijo))
+                        .use { cur -> buildList { while (cur.moveToNext()) add(cur.getLong(0)) } }
+                    viejos.forEach { borrarDoc(db, it) }
+                }
                 if (esZip) {
                     var total = 0L
                     val zin = ZipInputStream(ins)
                     while (true) {
                         val e = zin.nextEntry ?: break
                         if (e.isDirectory) continue
+                        if (docs >= MAX_ARCHIVOS || total >= MAX_TOTAL) { omitidos++; break } // no se sigue leyendo
                         val ruta = "/" + e.name
-                        if (docs >= MAX_ARCHIVOS || total >= MAX_TOTAL) { omitidos++; continue }
                         if (e.name.substringAfterLast('.').lowercase() in binarios || rutasIgnoradas.any { it in ruta }) { omitidos++; continue }
                         val (bytes, cortado) = leerLimitado(zin)
                         if (cortado || esBinario(bytes) || bytes.isEmpty()) { omitidos++; continue }
                         val texto = decodificar(bytes)
                         total += texto.length
-                        partes += anadirTexto(c, "$nombre/${e.name}", texto)
+                        val interno = if (quitarRaiz) e.name.substringAfter('/') else e.name
+                        partes += anadirTexto(c, "$nombre/$interno", texto)
                         docs++
                     }
                 } else {
