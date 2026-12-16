@@ -88,7 +88,7 @@ object Proyecto {
         ZipFile(archivo(c)).use { z ->
             ZipOutputStream(destino).use { zo ->
                 val vistos = mutableSetOf<String>()
-                for (e in z.entries()) {
+                for (e in z.entries().asSequence()) {
                     vistos.add(e.name)
                     zo.putNextEntry(ZipEntry(e.name))
                     val nuevo = cambios[e.name]
