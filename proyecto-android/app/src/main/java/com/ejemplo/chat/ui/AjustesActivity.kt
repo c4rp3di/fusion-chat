@@ -118,6 +118,7 @@ class AjustesActivity : AppCompatActivity() {
         seccionHerramientas()
         seccionConocimiento()
         seccionGitHub()
+        seccionMemoria()
         seccionRendimiento()
         seccionAdjuntos()
         seccionModelos()
@@ -291,6 +292,42 @@ class AjustesActivity : AppCompatActivity() {
         anadir(nota("$docs documentos · $partes partes"))
         anadir(boton("Añadir archivos o ZIP") { selectorConocimiento.launch(arrayOf("*/*")) })
         if (docs > 0) anadir(boton("Quitar documentos…") { dialogoQuitarConocimiento() })
+    }
+
+    private fun seccionMemoria() {
+        titulo("Memoria")
+        anadir(nota("Datos breves que el asistente recuerda en todas las conversaciones nuevas, y notas que puede guardar y consultar después. Se guardan solo en este móvil. Los modelos Gemma pueden añadirlos; todos los modelos los leen."))
+        interruptor("Usar memoria y notas", Ajustes.memoriaActiva) { Ajustes.memoriaActiva = it }
+        interruptor("Pedir confirmación antes de guardar", Ajustes.confirmarMemoria,
+            "Recomendado: una página web o un documento podrían intentar que el asistente guarde datos falsos.") { Ajustes.confirmarMemoria = it }
+        anadir(nota("Memoria: ${Ajustes.memoria.length} de ${Ajustes.MAX_MEMORIA} caracteres. Las notas están en Conocimiento, con el nombre «Notas/…»."))
+        anadir(boton("Ver y editar la memoria") { dialogoMemoria() })
+    }
+
+    private fun dialogoMemoria() {
+        val dp = resources.displayMetrics.density
+        val campo = EditText(this).apply {
+            setText(Ajustes.memoria)
+            hint = "Un dato por línea. Ejemplo: - Prefiero respuestas cortas"
+            minLines = 6
+            gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val caja = LinearLayout(this).apply {
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(campo, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Memoria (máx. ${Ajustes.MAX_MEMORIA} caracteres)")
+            .setView(caja)
+            .setPositiveButton("Guardar") { _, _ ->
+                val texto = campo.text.toString().trim()
+                if (texto.length > Ajustes.MAX_MEMORIA) Toast.makeText(this, "Demasiado largo: se han guardado los primeros ${Ajustes.MAX_MEMORIA} caracteres", Toast.LENGTH_LONG).show()
+                Ajustes.memoria = texto
+                construir()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun seccionGitHub() {
