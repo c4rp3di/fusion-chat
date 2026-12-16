@@ -451,6 +451,7 @@ class ChatActivity : AppCompatActivity() {
                 setBackgroundResource(if (rol == "u") R.drawable.bg_user else R.drawable.bg_model)
                 maxWidth = (resources.displayMetrics.widthPixels * 0.86f).toInt()
                 setTextIsSelectable(true)
+                movementMethod = android.text.method.LinkMovementMethod.getInstance() // enlaces pulsables
                 setTypeface(Typeface.DEFAULT, Typeface.NORMAL)
             }
             fila.addView(bubble)
@@ -497,7 +498,32 @@ class ChatActivity : AppCompatActivity() {
             fin = it.range.last + 1
         }
         s.append(texto, fin, texto.length)
+        // Enlaces pulsables: se abren en el navegador, en una ventana nueva.
+        Regex("https?://[^\\s<>\"]+").findAll(s).forEach {
+            val url = it.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '»', '”', '*')
+            if (url.length < 11) return@forEach
+            val inicio = it.range.first
+            s.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(v: android.view.View) = abrirEnlace(url)
+                override fun updateDrawState(ds: android.text.TextPaint) {
+                    ds.isUnderlineText = true
+                    ds.color = Color.parseColor("#4DB6AC")
+                }
+            }, inicio, inicio + url.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return SpannableString(s)
+    }
+
+    private fun abrirEnlace(url: String) {
+        try {
+            startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                )
+            )
+        } catch (e: Exception) {
+            Toast.makeText(this, "No hay ningún navegador para abrir el enlace", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun copiar(texto: String) {
