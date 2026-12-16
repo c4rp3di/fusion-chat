@@ -182,7 +182,7 @@ class ChatActivity : AppCompatActivity() {
         val ultimoConAdjuntos = mensajes.indexOfLast { it.first == "u" && it.second.contains("[[ADJ:") }
         val primerUsuario = mensajes.indexOfFirst { it.first == "u" }
         return mensajes.mapIndexed { i, msg ->
-            if (msg.first != "u") msg.first to msg.second.replace(regexUsoHerramienta, "").trim()
+            if (msg.first != "u") msg.first to msg.second.replace(regexUsoHerramienta, "").replace(regexEntrega, "").trim()
             else {
                 val t = if (i == ultimoConAdjuntos || !msg.second.contains("[[ADJ:")) paraModelo(msg.second)
                         else paraModelo(msg.second, omitirContenido = true)
@@ -201,6 +201,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private val regexAdjunto = Regex("\\[\\[ADJ:(.*?)\\]\\]\\n(.*?)\\n\\[\\[/ADJ\\]\\]\\n?", RegexOption.DOT_MATCHES_ALL)
+    private val regexEntrega = Regex("(?m)^📦 Archivo · .*$")
     private val regexUsoHerramienta = Regex("(?m)^🔧 Herramienta · .*$")
     private val regexImagen = Regex("\\[\\[IMG:(.*?)\\]\\]\\n?")
 
@@ -539,7 +540,66 @@ class ChatActivity : AppCompatActivity() {
                 }
             }, inicio, inicio + url.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        // Tarjetas de archivos entregados por el asistente.
+        Regex("(?m)^📦 Archivo · (.+?) · .*$").findAll(s).forEach {
+            val nombre = it.groupValues[1]
+            s.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(v: android.view.View) = ofrecerArchivo(nombre)
+                override fun updateDrawState(ds: android.text.TextPaint) {
+                    ds.isUnderlineText = true
+                    ds.color = Color.parseColor("#4DB6AC")
+                }
+            }, it.range.first, it.range.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         return SpannableString(s)
+    }
+
+    private var entregaPendiente: File? = null
+    private val selectorGuardarEntrega = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val f = entregaPendiente
+        entregaPendiente = null
+        if (uri != null && f != null) lifecycleScope.launch {
+            val mensaje = try {
+                withContext(Dispatchers.IO) {
+                    val salida = contentResolver.openOutputStream(uri) ?: error("No se pudo escribir el archivo")
+                    salida.use { o -> f.inputStream().use { it.copyTo(o) } }
+                }
+                "Guardado"
+            } catch (e: Exception) {
+                "No se pudo guardar: ${e.message ?: e.javaClass.simpleName}"
+            }
+            Toast.makeText(this@ChatActivity, mensaje, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun ofrecerArchivo(nombre: String) {
+        val f = com.ejemplo.chat.ia.Entregas.abrir(this, nombre)
+        if (f == null) {
+            Toast.makeText(this, "El archivo ya no está disponible", Toast.LENGTH_LONG).show()
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(nombre)
+            .setItems(arrayOf("Guardar en el móvil…", "Compartir o abrir con…")) { _, i ->
+                if (i == 0) { entregaPendiente = f; selectorGuardarEntrega.launch(nombre) } else compartirArchivo(f)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun compartirArchivo(f: File) {
+        try {
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.archivos", f)
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
+            val envio = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(envio, "Compartir o abrir con…"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo compartir: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun abrirEnlace(url: String) {
@@ -1202,7 +1262,8 @@ class ChatActivity : AppCompatActivity() {
         } finally {
             jobTexto = null
             val usos = motor.usosHerramientas.joinToString("\n") { "🔧 Herramienta · ${it.replace('\n', ' ')}" }
-            val completa = listOf(respuesta.toString(), usos).filter { it.isNotEmpty() }.joinToString("\n\n")
+            val archivos = motor.entregas.joinToString("\n")
+            val completa = listOf(respuesta.toString(), usos, archivos).filter { it.isNotEmpty() }.joinToString("\n\n")
             if (completa.isNotEmpty()) mensajes.add("m" to completa)   // se conserva aunque se detenga
             burbujaStreaming = null
         }
