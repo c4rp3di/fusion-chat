@@ -78,6 +78,19 @@ object Ajustes {
         get() = str("github_rama", "")
         set(v) { p().edit().putString("github_rama", v).apply() }
 
+    // ── Memoria ─────────────────────────────────────────────────────────────────────────────────
+    const val MAX_MEMORIA = 1500
+    var memoriaActiva: Boolean
+        get() = bool("memoria_activa", true)
+        set(v) { p().edit().putBoolean("memoria_activa", v).apply() }
+    var confirmarMemoria: Boolean
+        get() = bool("memoria_confirmar", true)
+        set(v) { p().edit().putBoolean("memoria_confirmar", v).apply() }
+    /** Datos breves, uno por línea, que se añaden al principio de cada conversación nueva. */
+    var memoria: String
+        get() = str("memoria", "")
+        set(v) { p().edit().putString("memoria", v.take(MAX_MEMORIA)).apply() }
+
     // ── Rendimiento ─────────────────────────────────────────────────────────────────────────────
     var hilos: Int
         get() = int("hilos", 4)
@@ -141,7 +154,7 @@ object Ajustes {
     }
 
     /** Cambia lo que obliga a recargar el modelo: si esta firma cambia al volver de Ajustes, se recarga. */
-    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento"
+    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva"
 
     fun restablecer() { p().edit().clear().apply() }
 
