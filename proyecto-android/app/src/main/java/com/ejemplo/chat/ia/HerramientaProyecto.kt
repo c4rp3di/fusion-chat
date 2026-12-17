@@ -82,6 +82,15 @@ object Proyecto {
         return cambios.keys.sorted().map { "$it · ${if (it in existentes) "modificado" else "nuevo"}" }
     }
 
+    /** Los cambios aceptados con rutas de repositorio: se quita la carpeta raíz del ZIP, como en «Download ZIP» de GitHub. */
+    fun cambiosParaRepositorio(c: Context): Map<String, String> {
+        val cambios = cargarCambios(c)
+        if (cambios.isEmpty() || !archivo(c).exists()) return emptyMap()
+        val raiz = ZipFile(archivo(c)).use { z -> z.entries().asSequence().map { it.name.substringBefore('/', "") }.distinct().toList() }
+            .singleOrNull()?.takeIf { it.isNotEmpty() }
+        return cambios.mapKeys { (k, _) -> if (raiz != null && k.startsWith("$raiz/")) k.removePrefix("$raiz/") else k }
+    }
+
     /** Prepara el ZIP con los cambios en la carpeta de entregas, para mostrarlo en el chat. */
     fun entregar(c: Context): File {
         check(archivo(c).exists()) { "No hay ningún proyecto abierto" }
