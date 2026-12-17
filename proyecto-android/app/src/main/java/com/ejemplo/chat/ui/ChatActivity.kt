@@ -203,7 +203,7 @@ class ChatActivity : AppCompatActivity() {
                 antes.add("Conocimiento guardado en el móvil: $guardado. Si el usuario pregunta por su código o por sus repositorios, " +
                     "consúltalo con buscarConocimiento, esquemaDocumento y leerParte.")
         }
-        if (modeloLlamaActual == null && com.ejemplo.chat.ia.GitHub.configurado(this)) {
+        if (modeloLlamaActual == null && Ajustes.githubHerramientas && com.ejemplo.chat.ia.GitHub.configurado(this)) {
             antes.add("GitHub: tienes acceso al repositorio ${Ajustes.githubRepo} con las herramientas github… (workflows, ejecuciones y errores de compilación" +
                 (if (Ajustes.githubEscritura) "; subir cambios a una rama nueva, abrir pull requests y lanzar workflows" else "") +
                 "). Nunca escribes en la rama principal ni fusionas, y todo lo que escribes lo confirma el usuario.")
