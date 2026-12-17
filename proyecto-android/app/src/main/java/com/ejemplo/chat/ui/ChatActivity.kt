@@ -197,6 +197,12 @@ class ChatActivity : AppCompatActivity() {
         if (Ajustes.usarSistema && Ajustes.promptSistema.isNotBlank()) antes.add("Instrucciones: ${Ajustes.promptSistema.trim()}")
         if (Ajustes.memoriaActiva && Ajustes.memoria.isNotBlank())
             antes.add("Memoria (datos que el usuario quiere que recuerdes; úsalos solo si vienen al caso):\n${Ajustes.memoria.trim()}")
+        if (Ajustes.herramientaConocimiento && modeloLlamaActual == null) {
+            val guardado = try { com.ejemplo.chat.ia.Conocimiento.resumenParaModelo(this) } catch (e: Exception) { "" }
+            if (guardado.isNotEmpty())
+                antes.add("Conocimiento guardado en el móvil: $guardado. No tienes acceso directo a GitHub ni a cuentas del usuario; " +
+                    "si pregunta por su código o sus repositorios, consúltalo con buscarConocimiento, esquemaDocumento y leerParte.")
+        }
         return if (antes.isEmpty()) texto else antes.joinToString("\n\n") + "\n\n" + texto
     }
 
