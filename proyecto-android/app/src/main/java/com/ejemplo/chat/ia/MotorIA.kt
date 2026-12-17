@@ -98,8 +98,8 @@ class MotorIA(private val context: Context) {
         if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null,
         if (Ajustes.memoriaActiva) tool(HerramientaMemoria(context, ::anotarUso, ::pedirConfirmacion)) else null,
         if (Ajustes.herramientaEntrega) tool(HerramientaEntrega(context, ::anotarUso, ::anotarEntrega)) else null,
-        if (GitHub.configurado(context)) tool(HerramientaGitHubLectura(context, ::anotarUso)) else null,
-        if (GitHub.configurado(context) && Ajustes.githubEscritura) tool(HerramientaGitHubEscritura(context, ::anotarUso, ::pedirGitHub)) else null
+        if (Ajustes.githubHerramientas && GitHub.configurado(context)) tool(HerramientaGitHubLectura(context, ::anotarUso)) else null,
+        if (Ajustes.githubHerramientas && GitHub.configurado(context) && Ajustes.githubEscritura) tool(HerramientaGitHubEscritura(context, ::anotarUso, ::pedirGitHub)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
