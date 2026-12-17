@@ -63,6 +63,22 @@ object Conocimiento {
             buildList { while (cur.moveToNext()) add(Doc(cur.getLong(0), cur.getString(1), cur.getInt(2), cur.getInt(3))) }
         }
 
+    /** Texto completo de un documento, uniendo sus partes. (Una línea de más de 2.500 caracteres puede quedar partida.) */
+    fun leerCompleto(c: Context, id: Long): String =
+        bd(c).rawQuery("SELECT ft.texto FROM trozo t JOIN ft ON ft.docid = t.id WHERE t.doc = ? ORDER BY t.n", arrayOf(id.toString()))
+            .use { cur -> buildList { while (cur.moveToNext()) add(cur.getString(0)) }.joinToString("\n") }
+
+    /** Resumen de una línea de lo que hay guardado, para decírselo al modelo al empezar una conversación. */
+    fun resumenParaModelo(c: Context): String {
+        val nombres = bd(c).rawQuery("SELECT nombre FROM doc LIMIT 5000", null).use { cur -> buildList { while (cur.moveToNext()) add(cur.getString(0)) } }
+        if (nombres.isEmpty()) return ""
+        val grupos = nombres.groupingBy { if ('/' in it) it.split('/').take(if (it.startsWith("Notas/")) 1 else 2).joinToString("/") else "archivos sueltos" }
+            .eachCount().entries.sortedByDescending { it.value }.take(5)
+        return grupos.joinToString(", ") { (g, n) ->
+            "$g ($n ${if (n == 1) "archivo" else "archivos"}${if (g == Ajustes.githubRepo) ", repositorio de GitHub importado" else ""})"
+        }
+    }
+
     fun borrar(c: Context, ids: List<Long>) {
         val db = bd(c)
         db.beginTransaction()
