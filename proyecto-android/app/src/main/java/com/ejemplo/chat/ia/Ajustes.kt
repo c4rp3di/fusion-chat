@@ -87,6 +87,11 @@ object Ajustes {
         get() = bool("github_escritura", false)
         set(v) { p().edit().putBoolean("github_escritura", v).apply() }
 
+    /** Herramientas de GitHub (workflows, ejecuciones…); además hace falta haber configurado el token. */
+    var githubHerramientas: Boolean
+        get() = bool("github_herramientas", true)
+        set(v) { p().edit().putBoolean("github_herramientas", v).apply() }
+
     // ── Memoria ─────────────────────────────────────────────────────────────────────────────────
     const val MAX_MEMORIA = 1500
     var memoriaActiva: Boolean
@@ -163,7 +168,7 @@ object Ajustes {
     }
 
     /** Cambia lo que obliga a recargar el modelo: si esta firma cambia al volver de Ajustes, se recarga. */
-    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega|$githubRepo|$githubEscritura"
+    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega|$githubRepo|$githubEscritura|$githubHerramientas"
 
     fun restablecer() { p().edit().clear().apply() }
 
