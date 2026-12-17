@@ -27,6 +27,12 @@
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity android:name=".ui.ChatActivity" android:exported="false" />
         <activity android:name=".ui.AjustesActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesHerramientasActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesConocimientoActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesGitHubActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesRespuestasActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesModelosActivity" android:exported="false" />
+        <activity android:name=".ui.AjustesAvanzadoActivity" android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
