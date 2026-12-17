@@ -306,7 +306,105 @@ class AjustesActivity : AppCompatActivity() {
         interruptor("Usar el conocimiento", Ajustes.herramientaConocimiento) { Ajustes.herramientaConocimiento = it }
         anadir(nota("$docs documentos · $partes partes"))
         anadir(boton("Añadir archivos o ZIP") { selectorConocimiento.launch(arrayOf("*/*")) })
-        if (docs > 0) anadir(boton("Quitar documentos…") { dialogoQuitarConocimiento() })
+        anadir(boton("Nueva nota") { dialogoNuevaNota() })
+        if (docs > 0) {
+            anadir(boton("Ver y editar documentos…") { dialogoDocumentos() })
+            anadir(boton("Quitar varios…") { dialogoQuitarConocimiento() })
+        }
+    }
+
+    private fun dialogoDocumentos() {
+        val dp = resources.displayMetrics.density
+        val filtro = EditText(this).apply { hint = "Filtrar por nombre"; setSingleLine() }
+        val lista = android.widget.ListView(this)
+        var docs = emptyList<Conocimiento.Doc>()
+        fun refrescar() {
+            docs = Conocimiento.listarDocs(this, filtro.text.toString(), 200)
+            lista.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, docs.map { "${it.nombre} (${it.partes})" })
+        }
+        filtro.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = refrescar()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        refrescar()
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0)
+            addView(filtro)
+            addView(lista, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (360 * dp).toInt()))
+        }
+        val dialogo = AlertDialog.Builder(this).setTitle("Conocimiento").setView(caja).setNegativeButton("Cerrar", null).create()
+        lista.setOnItemClickListener { _, _, i, _ -> dialogo.dismiss(); dialogoDocumento(docs[i]) }
+        dialogo.show()
+    }
+
+    private fun dialogoDocumento(doc: Conocimiento.Doc) {
+        val limite = 100_000
+        val completo = try { Conocimiento.leerCompleto(this, doc.id) } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo leer: ${e.message}", Toast.LENGTH_LONG).show(); return
+        }
+        val editable = completo.length <= limite
+        val campo = EditText(this).apply {
+            setText(completo.take(limite))
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 12f
+            gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            if (!editable) keyListener = null
+        }
+        val dp = resources.displayMetrics.density
+        val caja = android.widget.ScrollView(this).apply {
+            setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0)
+            addView(campo)
+        }
+        val generador = AlertDialog.Builder(this)
+            .setTitle(doc.nombre + if (editable) "" else " (solo lectura: primeros $limite caracteres)")
+            .setView(caja)
+            .setNegativeButton("Cerrar", null)
+            .setNeutralButton("Borrar") { _, _ ->
+                AlertDialog.Builder(this).setMessage("¿Borrar «${doc.nombre}»?")
+                    .setPositiveButton("Borrar") { _, _ -> Conocimiento.borrar(this, listOf(doc.id)); construir() }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+        if (editable) generador.setPositiveButton("Guardar") { _, _ ->
+            try {
+                val partes = Conocimiento.anadirTexto(this, doc.nombre, campo.text.toString())
+                Toast.makeText(this, "Guardado ($partes partes)", Toast.LENGTH_SHORT).show()
+                construir()
+            } catch (e: Exception) {
+                Toast.makeText(this, "No se pudo guardar: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+        generador.show()
+    }
+
+    private fun dialogoNuevaNota() {
+        val dp = resources.displayMetrics.density
+        val titulo = EditText(this).apply { hint = "Título"; setSingleLine() }
+        val texto = EditText(this).apply {
+            hint = "Contenido"
+            minLines = 6
+            gravity = android.view.Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((24 * dp).toInt(), (8 * dp).toInt(), (24 * dp).toInt(), 0)
+            addView(titulo); addView(texto)
+        }
+        AlertDialog.Builder(this).setTitle("Nueva nota").setView(caja)
+            .setPositiveButton("Guardar") { _, _ ->
+                val t = titulo.text.toString().replace(Regex("[/\\\\\n]"), " ").trim().take(80)
+                try {
+                    require(t.isNotEmpty() && texto.text.isNotBlank()) { "faltan el título o el contenido" }
+                    Conocimiento.anadirTexto(this, "Notas/$t", texto.text.toString())
+                    construir()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "No se pudo guardar: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     private fun seccionMemoria() {
