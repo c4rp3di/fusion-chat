@@ -84,6 +84,9 @@ class MotorIA(private val context: Context) {
     private fun pedirConfirmacion(texto: String): Boolean =
         if (!Ajustes.confirmarMemoria) true else (confirmar?.invoke("El asistente quiere guardar", texto) ?: false)
 
+    /** Todo lo que escribe en GitHub se confirma siempre. */
+    private fun pedirGitHub(texto: String): Boolean = confirmar?.invoke("El asistente quiere usar GitHub", texto) ?: false
+
     /** Los cambios al código siempre se confirman. */
     private fun pedirCambio(texto: String): Boolean = confirmar?.invoke("El asistente propone un cambio", texto) ?: false
 
@@ -94,7 +97,9 @@ class MotorIA(private val context: Context) {
         if (Ajustes.proyecto.isNotEmpty()) tool(HerramientaProyecto(context, ::anotarUso, ::pedirCambio, ::anotarEntrega)) else null,
         if (Ajustes.herramientaConocimiento) tool(HerramientaConocimiento(context, ::anotarUso)) else null,
         if (Ajustes.memoriaActiva) tool(HerramientaMemoria(context, ::anotarUso, ::pedirConfirmacion)) else null,
-        if (Ajustes.herramientaEntrega) tool(HerramientaEntrega(context, ::anotarUso, ::anotarEntrega)) else null
+        if (Ajustes.herramientaEntrega) tool(HerramientaEntrega(context, ::anotarUso, ::anotarEntrega)) else null,
+        if (GitHub.configurado(context)) tool(HerramientaGitHubLectura(context, ::anotarUso)) else null,
+        if (GitHub.configurado(context) && Ajustes.githubEscritura) tool(HerramientaGitHubEscritura(context, ::anotarUso, ::pedirGitHub)) else null
     )
 
     private fun carpeta(): File = File(context.filesDir, "modelos-ia").apply { mkdirs() }
