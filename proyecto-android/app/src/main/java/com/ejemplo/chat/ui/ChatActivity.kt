@@ -108,7 +108,7 @@ class ChatActivity : AppCompatActivity() {
                         .setTitle(titulo)
                         .setMessage(texto)
                         .setCancelable(false)
-                        .setPositiveButton(if ("cambio" in titulo) "Aplicar a la copia" else "Guardar") { _, _ -> respuesta.complete(true) }
+                        .setPositiveButton(if ("GitHub" in titulo) "Confirmar" else if ("cambio" in titulo) "Aplicar a la copia" else "Guardar") { _, _ -> respuesta.complete(true) }
                         .setNegativeButton("No") { _, _ -> respuesta.complete(false) }
                         .show()
                 }
@@ -200,8 +200,13 @@ class ChatActivity : AppCompatActivity() {
         if (Ajustes.herramientaConocimiento && modeloLlamaActual == null) {
             val guardado = try { com.ejemplo.chat.ia.Conocimiento.resumenParaModelo(this) } catch (e: Exception) { "" }
             if (guardado.isNotEmpty())
-                antes.add("Conocimiento guardado en el móvil: $guardado. No tienes acceso directo a GitHub ni a cuentas del usuario; " +
-                    "si pregunta por su código o sus repositorios, consúltalo con buscarConocimiento, esquemaDocumento y leerParte.")
+                antes.add("Conocimiento guardado en el móvil: $guardado. Si el usuario pregunta por su código o por sus repositorios, " +
+                    "consúltalo con buscarConocimiento, esquemaDocumento y leerParte.")
+        }
+        if (modeloLlamaActual == null && com.ejemplo.chat.ia.GitHub.configurado(this)) {
+            antes.add("GitHub: tienes acceso al repositorio ${Ajustes.githubRepo} con las herramientas github… (workflows, ejecuciones y errores de compilación" +
+                (if (Ajustes.githubEscritura) "; subir cambios a una rama nueva, abrir pull requests y lanzar workflows" else "") +
+                "). Nunca escribes en la rama principal ni fusionas, y todo lo que escribes lo confirma el usuario.")
         }
         return if (antes.isEmpty()) texto else antes.joinToString("\n\n") + "\n\n" + texto
     }
