@@ -82,6 +82,11 @@ object Ajustes {
         get() = bool("herr_entrega", true)
         set(v) { p().edit().putBoolean("herr_entrega", v).apply() }
 
+    /** Permite al asistente escribir en GitHub (ramas nuevas, pull requests, lanzar workflows), siempre con confirmación. */
+    var githubEscritura: Boolean
+        get() = bool("github_escritura", false)
+        set(v) { p().edit().putBoolean("github_escritura", v).apply() }
+
     // ── Memoria ─────────────────────────────────────────────────────────────────────────────────
     const val MAX_MEMORIA = 1500
     var memoriaActiva: Boolean
@@ -158,7 +163,7 @@ object Ajustes {
     }
 
     /** Cambia lo que obliga a recargar el modelo: si esta firma cambia al volver de Ajustes, se recarga. */
-    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega"
+    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega|$githubRepo|$githubEscritura"
 
     fun restablecer() { p().edit().clear().apply() }
 
