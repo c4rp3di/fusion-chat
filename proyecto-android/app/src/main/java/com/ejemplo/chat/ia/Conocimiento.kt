@@ -362,7 +362,7 @@ class HerramientaConocimiento(private val c: Context, private val alUsar: (Strin
     private fun hacer(aviso: String, tarea: () -> String): String {
         alUsar(aviso.trim())
         return try {
-            tarea()
+            ConsumoContexto.resultado(tarea())
         } catch (e: Exception) {
             alUsar("Falló: ${e.message}")
             "Error: ${e.message}. No inventes el contenido."
