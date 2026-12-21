@@ -87,6 +87,11 @@ object Ajustes {
         get() = bool("github_escritura", false)
         set(v) { p().edit().putBoolean("github_escritura", v).apply() }
 
+    /** Permite commits directos en la rama principal, sin pull request. Solo tiene efecto con [githubEscritura]. */
+    var githubRamaPrincipal: Boolean
+        get() = bool("github_rama_principal", false)
+        set(v) { p().edit().putBoolean("github_rama_principal", v).apply() }
+
     /** Herramientas de GitHub (workflows, ejecuciones…); además hace falta haber configurado el token. */
     var githubHerramientas: Boolean
         get() = bool("github_herramientas", true)
@@ -109,6 +114,11 @@ object Ajustes {
     var hilos: Int
         get() = int("hilos", 4)
         set(v) { p().edit().putInt("hilos", v.coerceIn(1, 12)).apply() }
+    /** Ventana de contexto de Gemma (LiteRT-LM): conversación, herramientas, adjuntos y respuesta. */
+    var contextoLiteRT: Int
+        get() = int("contexto_litert", 8192)
+        set(v) { p().edit().putInt("contexto_litert", v).apply() }
+
     var contexto: Int
         get() = int("contexto", 8192)
         set(v) { p().edit().putInt("contexto", v).apply() }
@@ -168,7 +178,7 @@ object Ajustes {
     }
 
     /** Cambia lo que obliga a recargar el modelo: si esta firma cambia al volver de Ajustes, se recarga. */
-    fun firmaRecarga(): String = "$hilos|$contexto|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega|$githubRepo|$githubEscritura|$githubHerramientas"
+    fun firmaRecarga(): String = "$hilos|$contexto|$contextoLiteRT|$backendLiteRT|$herramientaCalculadora|$herramientaFecha|$herramientaWeb|$proyecto|$herramientaConocimiento|$memoriaActiva|$herramientaEntrega|$githubRepo|$githubEscritura|$githubHerramientas"
 
     fun restablecer() { p().edit().clear().apply() }
 
