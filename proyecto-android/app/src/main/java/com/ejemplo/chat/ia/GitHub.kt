@@ -225,7 +225,7 @@ object GitHub {
             val log = leerTexto(pedir("https://api.github.com/repos/$repo/actions/jobs/${t.getLong("id")}/logs", token))
             salida.append(resumirRegistro(log)).append('\n')
         }
-        return salida.toString().take(5_000)
+        return salida.toString().take((ConsumoContexto.limite() - 100).coerceAtLeast(2_000))
     }
 
     private val marcaDeTiempo = Regex("^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ")
