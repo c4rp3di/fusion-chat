@@ -193,7 +193,8 @@ class MotorIA(private val context: Context) {
 
     // historial: lista de pares (rol, texto) con rol "u" (usuario) o "m" (modelo).
     private fun crearConversacion(e: Engine, historial: List<Pair<String, String>>): Conversation {
-        val iniciales = historial.takeLast(20).map {
+        ConsumoContexto.reiniciar()
+        val iniciales = historial.takeLast(60).map {
             if (it.first == "u") Message.user(it.second) else Message.model(it.second)
         }
         return e.createConversation(ConversationConfig(initialMessages = iniciales, tools = herramientas()))
