@@ -196,7 +196,8 @@ object Proyecto {
         val inicio = desde.coerceIn(1, ls.size.coerceAtLeast(1))
         val salida = StringBuilder("${f.nombre} (${ls.size} líneas)\n")
         var i = inicio - 1
-        while (i < ls.size && salida.length < 6_000) {
+        val tope = ConsumoContexto.limite() - 250   // para que el aviso «Sigue…» no lo recorte ConsumoContexto
+        while (i < ls.size && salida.length < tope) {
             salida.append(i + 1).append(": ").append(ls[i].take(300)).append('\n')
             i++
         }
@@ -326,7 +327,7 @@ class HerramientaProyecto(
     private fun hacer(aviso: String, tarea: () -> String): String {
         alUsar(aviso.trim())
         return try {
-            tarea()
+            ConsumoContexto.resultado(tarea())
         } catch (e: Exception) {
             alUsar("Falló: ${e.message}")
             "Error: ${e.message}. No inventes el contenido."
