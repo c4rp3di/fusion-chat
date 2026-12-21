@@ -114,6 +114,48 @@ object GitHub {
     private fun ramaPorDefecto(c: Context): String =
         Ajustes.githubRama.ifEmpty { JSONObject(llamar(c, "GET", "")).getString("default_branch") }
 
+    private fun exigirDirecto() = require(Ajustes.githubRamaPrincipal) {
+        "Los commits directos a la rama principal están desactivados en Ajustes › GitHub. Usa una rama nueva y un pull request"
+    }
+
+    /** ¿El asistente pide publicar directamente en la rama principal? Vacío = rama nueva. */
+    private fun esDirecto(destino: String, base: String): Boolean {
+        val d = destino.trim()
+        if (d.isEmpty()) return false
+        require(d.lowercase() in setOf("principal", "main", "master", "base") || d == base) {
+            "destino no válido: déjalo vacío para una rama nueva o usa «principal»"
+        }
+        return true
+    }
+
+    private fun codificarRuta(r: String) = r.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+
+    /** Sha del archivo en una rama (hace falta para actualizarlo con la API de contenidos), o null si no existe. */
+    private fun shaDe(c: Context, ruta: String, rama: String): String? {
+        val texto = try {
+            llamar(c, "GET", "/contents/${codificarRuta(ruta)}?ref=" + java.net.URLEncoder.encode(rama, "UTF-8"))
+        } catch (e: IllegalStateException) {
+            if (e.message?.startsWith("No se encuentra") == true) return null else throw e
+        }
+        return try { JSONObject(texto).optString("sha").ifEmpty { null } } catch (_: Exception) { throw IllegalArgumentException("esa ruta es una carpeta") }
+    }
+
+    /**
+     * Commit directo en la rama principal, un archivo cada vez con la API de contenidos (Android no admite PATCH, que haría
+     * falta para mover la rama con la API de Git). Cada archivo es un commit.
+     */
+    private fun commitDirecto(c: Context, base: String, msg: String, archivos: Map<String, String>): String {
+        var hechos = 0
+        for ((ruta, texto) in archivos) {
+            val cuerpo = JSONObject().put("message", msg).put("branch", base)
+                .put("content", android.util.Base64.encodeToString(texto.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
+            shaDe(c, ruta, base)?.let { cuerpo.put("sha", it) }
+            llamar(c, "PUT", "/contents/${codificarRuta(ruta)}", cuerpo)
+            hechos++
+        }
+        return "Publicado directamente en la rama $base: $hechos archivo(s), un commit por archivo. https://github.com/${Ajustes.githubRepo}/commits/$base"
+    }
+
     private fun exigirEscritura() = require(Ajustes.githubEscritura) { "La escritura en GitHub está desactivada en Ajustes › GitHub" }
 
     // ── Comprobación y descarga ────────────────────────────────────────────────────────────
@@ -199,7 +241,7 @@ object GitHub {
     // ── Escritura (con confirmación del usuario) ───────────────────────────────────────────
 
     /** Un solo commit con los cambios aceptados del proyecto, en una rama nueva devchat/… (nunca la principal). */
-    fun subirCambios(c: Context, mensaje: String, nombre: String, confirmar: (String) -> Boolean): String {
+    fun subirCambios(c: Context, mensaje: String, nombre: String, destino: String, confirmar: (String) -> Boolean): String {
         exigirEscritura()
         val archivos = Proyecto.cambiosParaRepositorio(c)
         require(archivos.isNotEmpty()) { "No hay cambios aceptados en el proyecto; primero hay que proponerlos y aceptarlos" }
@@ -207,11 +249,23 @@ object GitHub {
         val msg = mensaje.trim().take(200)
         require(msg.isNotEmpty()) { "falta el mensaje del commit" }
         val base = ramaPorDefecto(c)
-        val slug = nombre.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "cambios" }
-        val rama = "devchat/$slug-" + SimpleDateFormat("yyMMdd-HHmmss", Locale.US).format(Date())
-        val resumen = "Repositorio: ${Ajustes.githubRepo}\nRama nueva: $rama (desde $base)\nMensaje: $msg\n\nArchivos (${archivos.size}):\n" +
-            archivos.keys.sorted().joinToString("\n") { "  • $it" }
+        val directo = esDirecto(destino, base)
+        if (directo) exigirDirecto()
+        val rama = nombreDeRama(nombre)
+        val resumen = (if (directo) "⚠ COMMIT DIRECTO EN LA RAMA PRINCIPAL «$base»: se publica ya, sin pull request.\n\n" else "") +
+            "Repositorio: ${Ajustes.githubRepo}\n" + (if (directo) "Rama: $base" else "Rama nueva: $rama (desde $base)") +
+            "\nMensaje: $msg\n\nArchivos (${archivos.size}):\n" + archivos.keys.sorted().joinToString("\n") { "  • $it" }
         if (!confirmar(resumen)) return "El usuario ha rechazado subir los cambios."
+        return if (directo) commitDirecto(c, base, msg, archivos) else publicarEnRama(c, base, rama, msg, archivos)
+    }
+
+    private fun nombreDeRama(nombre: String): String {
+        val slug = nombre.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifEmpty { "cambios" }
+        return "devchat/$slug-" + SimpleDateFormat("yyMMdd-HHmmss", Locale.US).format(Date())
+    }
+
+    /** Crea un único commit con [archivos] sobre la rama [base] y lo publica en la rama nueva [rama]. */
+    private fun publicarEnRama(c: Context, base: String, rama: String, msg: String, archivos: Map<String, String>): String {
         val baseSha = JSONObject(llamar(c, "GET", "/git/ref/heads/$base")).getJSONObject("object").getString("sha")
         val arbolBase = JSONObject(llamar(c, "GET", "/git/commits/$baseSha")).getJSONObject("tree").getString("sha")
         val entradas = JSONArray()
@@ -225,6 +279,63 @@ object GitHub {
         llamar(c, "POST", "/git/refs", JSONObject().put("ref", "refs/heads/$rama").put("sha", commit))
         return "Subido: rama $rama con 1 commit y ${archivos.size} archivos. https://github.com/${Ajustes.githubRepo}/tree/$rama"
     }
+
+    /** Contenido actual de un archivo en una rama, o null si no existe. */
+    private fun contenidoActual(c: Context, ruta: String, rama: String): String? {
+        val camino = ruta.split('/').joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
+        val texto = try {
+            llamar(c, "GET", "/contents/$camino?ref=" + java.net.URLEncoder.encode(rama, "UTF-8"))
+        } catch (e: IllegalStateException) {
+            if (e.message?.startsWith("No se encuentra") == true) return null else throw e
+        }
+        val j = try { JSONObject(texto) } catch (_: Exception) { throw IllegalArgumentException("esa ruta es una carpeta") }
+        require(j.optString("encoding") == "base64" && j.optString("content").isNotEmpty()) { "el archivo es demasiado grande para modificarlo desde aquí" }
+        return String(android.util.Base64.decode(j.getString("content"), android.util.Base64.DEFAULT), Charsets.UTF_8)
+    }
+
+    /** Antes y después: solo las líneas que cambian, con dos de contexto. */
+    private fun vistaDiff(viejo: String?, nuevo: String): String {
+        if (viejo == null) {
+            val ls = nuevo.lines()
+            return "Archivo nuevo (${ls.size} líneas)\n" + ls.take(30).joinToString("\n") { "+ $it" } + if (ls.size > 30) "\n… (${ls.size - 30} líneas más)" else ""
+        }
+        val a = viejo.lines()
+        val b = nuevo.lines()
+        var ini = 0
+        while (ini < a.size && ini < b.size && a[ini] == b[ini]) ini++
+        var fa = a.size
+        var fb = b.size
+        while (fa > ini && fb > ini && a[fa - 1] == b[fb - 1]) { fa--; fb-- }
+        if (ini == a.size && ini == b.size) return "Sin cambios respecto al archivo actual."
+        val salida = mutableListOf("Cambio desde la línea ${ini + 1}")
+        a.subList(maxOf(0, ini - 2), ini).forEach { salida.add("  $it") }
+        a.subList(ini, fa).forEach { salida.add("- $it") }
+        b.subList(ini, fb).forEach { salida.add("+ $it") }
+        a.subList(fa, minOf(a.size, fa + 2)).forEach { salida.add("  $it") }
+        return if (salida.size > 60) salida.take(60).joinToString("\n") + "\n… (${salida.size - 60} líneas más)" else salida.joinToString("\n")
+    }
+
+    /** Crea o reemplaza un archivo en una rama nueva devchat/… (nunca la principal), sin necesitar un proyecto abierto. */
+    fun subirArchivo(c: Context, ruta: String, contenido: String, mensaje: String, nombre: String, destino: String, confirmar: (String) -> Boolean): String {
+        exigirEscritura()
+        val r = ruta.trim().trimStart('/')
+        require(r.isNotEmpty() && r.length <= 200 && '\\' !in r && ".." !in r.split('/') && !r.startsWith(".git/") && !r.startsWith(".github/")) {
+            "ruta no válida (no se tocan .git ni .github)"
+        }
+        require(contenido.isNotEmpty() && contenido.length <= 200_000) { "el contenido está vacío o supera 200.000 caracteres" }
+        val msg = mensaje.trim().take(200).ifEmpty { "Actualiza $r" }
+        val base = ramaPorDefecto(c)
+        val directo = esDirecto(destino, base)
+        if (directo) exigirDirecto()
+        val actual = contenidoActual(c, r, base)
+        val rama = nombreDeRama(nombre.ifBlank { r.substringAfterLast('/') })
+        val resumen = (if (directo) "⚠ COMMIT DIRECTO EN LA RAMA PRINCIPAL «$base»: se publica ya, sin pull request.\n\n" else "") +
+            "Repositorio: ${Ajustes.githubRepo}\n" + (if (directo) "Rama: $base" else "Rama nueva: $rama (desde $base)") +
+            "\nMensaje: $msg\nArchivo: $r\n\n" + vistaDiff(actual, contenido)
+        if (!confirmar(resumen)) return "El usuario ha rechazado subir el archivo."
+        return if (directo) commitDirecto(c, base, msg, mapOf(r to contenido)) else publicarEnRama(c, base, rama, msg, mapOf(r to contenido))
+    }
+
 
     fun abrirPullRequest(c: Context, titulo: String, descripcion: String, rama: String, confirmar: (String) -> Boolean): String {
         exigirEscritura()
