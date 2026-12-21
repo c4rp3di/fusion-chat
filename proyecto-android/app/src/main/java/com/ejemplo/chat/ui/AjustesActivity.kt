@@ -69,7 +69,7 @@ class AjustesActivity : AjustesBase() {
         val (docs, _) = try { Conocimiento.resumen(this) } catch (e: Exception) { 0 to 0 }
         entrada("Herramientas", "Perfil: ${Perfiles.nombreActual()}. Qué puede hacer el asistente y proyecto abierto.", AjustesHerramientasActivity::class.java)
         entrada("Conocimiento y memoria", "$docs documentos guardados · memoria ${Ajustes.memoria.length} de ${Ajustes.MAX_MEMORIA} caracteres.", AjustesConocimientoActivity::class.java)
-        entrada("GitHub", if (Ajustes.githubRepo.isEmpty()) "Sin configurar." else "${Ajustes.githubRepo} · escritura ${if (Ajustes.githubEscritura) "permitida" else "desactivada"}.", AjustesGitHubActivity::class.java)
+        entrada("GitHub", if (Ajustes.githubRepo.isEmpty()) "Sin configurar." else "${Ajustes.githubRepo} · escritura ${if (!Ajustes.githubEscritura) "desactivada" else if (Ajustes.githubRamaPrincipal) "permitida, también en la rama principal" else "permitida"}.", AjustesGitHubActivity::class.java)
         entrada("Respuestas y adjuntos", "Temperatura, instrucciones del sistema, límites de texto y OCR.", AjustesRespuestasActivity::class.java)
         entrada("Modelos y rendimiento", "Dispositivo, motor (CPU/GPU), hilos, contexto y modelos descargados.", AjustesModelosActivity::class.java)
         entrada("Aspecto y avanzado", "Tema y tamaño del texto, conversaciones, registro de depuración y restablecer.", AjustesAvanzadoActivity::class.java)
