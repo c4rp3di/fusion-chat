@@ -38,11 +38,21 @@ class HerramientaGitHubEscritura(
     private val alUsar: (String) -> Unit,
     private val confirmar: (String) -> Boolean
 ) : ToolSet {
-    @Tool(description = "Sube a GitHub los cambios aceptados del proyecto abierto, en un solo commit y en una rama nueva devchat/…, nunca en la rama principal. El usuario debe confirmar.")
+    @Tool(description = "Sube a GitHub los cambios aceptados del proyecto abierto, en un solo commit y en una rama nueva devchat/…; en la rama principal solo si el usuario lo ha permitido y lo pide expresamente. El usuario debe confirmar.")
     fun githubSubirCambios(
         @ToolParam(description = "Mensaje del commit, claro y breve") mensaje: String,
-        @ToolParam(description = "Nombre corto para la rama, por ejemplo arreglo-fechas") nombreRama: String
-    ): String = hacer("GitHub: subir cambios") { GitHub.subirCambios(c, mensaje, nombreRama, confirmar) }
+        @ToolParam(description = "Nombre corto para la rama, por ejemplo arreglo-fechas") nombreRama: String,
+        @ToolParam(description = "Vacío para una rama nueva (recomendado). «principal» solo si el usuario pide expresamente publicar directo en la rama principal") destino: String = ""
+    ): String = hacer("GitHub: subir cambios") { GitHub.subirCambios(c, mensaje, nombreRama, destino, confirmar) }
+
+    @Tool(description = "Crea o reemplaza UN archivo del repositorio en una rama nueva devchat/… (o, solo si el usuario lo ha permitido y lo pide, directamente en la principal) y muestra el cambio al usuario antes de pedirle confirmación. No necesita proyecto abierto. Para modificar un archivo que ya existe, léelo antes y da el contenido completo nuevo.")
+    fun githubProponerArchivo(
+        @ToolParam(description = "Ruta del archivo en el repositorio, por ejemplo README.md") ruta: String,
+        @ToolParam(description = "Contenido completo del archivo") contenido: String,
+        @ToolParam(description = "Mensaje del commit, claro y breve") mensaje: String,
+        @ToolParam(description = "Nombre corto para la rama, por ejemplo readme") nombreRama: String,
+        @ToolParam(description = "Vacío para una rama nueva (recomendado). «principal» solo si el usuario pide expresamente publicar directo en la rama principal") destino: String = ""
+    ): String = hacer("GitHub: proponer archivo $ruta") { GitHub.subirArchivo(c, ruta, contenido, mensaje, nombreRama, destino, confirmar) }
 
     @Tool(description = "Abre un pull request desde una rama devchat/… hacia la rama principal. No lo fusiona. El usuario debe confirmar.")
     fun githubAbrirPullRequest(
