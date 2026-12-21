@@ -97,6 +97,16 @@ object Ajustes {
         get() = bool("github_herramientas", true)
         set(v) { p().edit().putBoolean("github_herramientas", v).apply() }
 
+    /** Dejar de enviar al modelo los mensajes más antiguos cuando la conversación se acerca al límite del contexto. */
+    var compactarContexto: Boolean
+        get() = bool("compactar_contexto", true)
+        set(v) { p().edit().putBoolean("compactar_contexto", v).apply() }
+
+    /** Añadir al mensaje datos de la conversación que ya no caben en el contexto del modelo. */
+    var recuperarOmitido: Boolean
+        get() = bool("recuperar_omitido", true)
+        set(v) { p().edit().putBoolean("recuperar_omitido", v).apply() }
+
     // ── Memoria ─────────────────────────────────────────────────────────────────────────────────
     const val MAX_MEMORIA = 1500
     var memoriaActiva: Boolean
