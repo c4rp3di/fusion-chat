@@ -81,12 +81,17 @@ class ChatActivity : AppCompatActivity() {
 
     private var tituloSesion = "Nueva conversación"
 
+    private val entrega = EntregaArchivos(this)
+    private val confirmaciones = ConfirmacionesIA(this)
+    private val almacen by lazy { AlmacenConversaciones(this) }
+    private val adjuntosProc by lazy { ProcesadorAdjuntos(this) }
+
+    /** Markdown de las burbujas; los enlaces y las tarjetas de archivo se abren con [entrega]. */
+    private fun markdown(texto: String) = FormatoMensajes.markdown(texto, entrega::abrirEnlace, entrega::ofrecer)
+
     private val selectorAdjunto = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) adjuntar(uri)
     }
-
-    /** Reconocedor de texto en el dispositivo (ML Kit, alfabeto latino: español/inglés...). Se crea al usarlo. */
-    private val reconocedor by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         Ajustes.init(this)
@@ -97,29 +102,7 @@ class ChatActivity : AppCompatActivity() {
         LlamaCppNative.estaDisponible() // activa pronto el registro nativo (stdout/stderr + crashes)
         LlamaCppNative.fijarNivelLog(Ajustes.logDetallado)
         motor = MotorIA(this)
-        motor.confirmar = { titulo, texto ->
-            val respuesta = java.util.concurrent.CompletableFuture<Boolean>()
-            var dialogo: androidx.appcompat.app.AlertDialog? = null
-            runOnUiThread {
-                if (isFinishing || isDestroyed) {
-                    respuesta.complete(false)
-                } else {
-                    dialogo = androidx.appcompat.app.AlertDialog.Builder(this)
-                        .setTitle(titulo)
-                        .setMessage(texto)
-                        .setCancelable(false)
-                        .setPositiveButton(if ("GitHub" in titulo) "Confirmar" else if ("cambio" in titulo) "Aplicar a la copia" else "Guardar") { _, _ -> respuesta.complete(true) }
-                        .setNegativeButton("No") { _, _ -> respuesta.complete(false) }
-                        .show()
-                }
-            }
-            try {
-                respuesta.get(90, java.util.concurrent.TimeUnit.SECONDS)
-            } catch (e: Exception) {
-                runOnUiThread { dialogo?.dismiss() }
-                false
-            }
-        }
+        motor.confirmar = confirmaciones::pedir
         motor.alUsarHerramienta = { uso -> runOnUiThread { tvEstado.text = "🔧 $uso" } }
         llamaManager = LlamaCppModelManager(this)
 
@@ -182,10 +165,10 @@ class ChatActivity : AppCompatActivity() {
         val ultimoConAdjuntos = mensajes.indexOfLast { it.first == "u" && it.second.contains("[[ADJ:") }
         val primerUsuario = mensajes.indexOfFirst { it.first == "u" }
         return mensajes.mapIndexed { i, msg ->
-            if (msg.first != "u") msg.first to msg.second.replace(regexUsoHerramienta, "").replace(regexEntrega, "").trim()
+            if (msg.first != "u") msg.first to FormatoMensajes.limpiarMarcas(msg.second)
             else {
-                val t = if (i == ultimoConAdjuntos || !msg.second.contains("[[ADJ:")) paraModelo(msg.second)
-                        else paraModelo(msg.second, omitirContenido = true)
+                val t = if (i == ultimoConAdjuntos || !msg.second.contains("[[ADJ:")) FormatoMensajes.paraModelo(msg.second)
+                        else FormatoMensajes.paraModelo(msg.second, omitirContenido = true)
                 msg.first to (if (i == primerUsuario) conSistema(t) else t)
             }
         }
@@ -211,82 +194,40 @@ class ChatActivity : AppCompatActivity() {
         return if (antes.isEmpty()) texto else antes.joinToString("\n\n") + "\n\n" + texto
     }
 
-    private val regexAdjunto = Regex("\\[\\[ADJ:(.*?)\\]\\]\\n(.*?)\\n\\[\\[/ADJ\\]\\]\\n?", RegexOption.DOT_MATCHES_ALL)
-    private val regexEntrega = Regex("(?m)^📦 Archivo · .*$")
-    private val regexUsoHerramienta = Regex("(?m)^🔧 Herramienta · .*$")
-    private val regexImagen = Regex("\\[\\[IMG:(.*?)\\]\\]\\n?")
-
-    /** Texto que ve el modelo: cada adjunto como bloque de código con su nombre. */
-    private fun paraModelo(guardado: String, omitirContenido: Boolean = false): String =
-        guardado.replace(regexAdjunto) { m ->
-            if (omitirContenido) "[Adjunto «${m.groupValues[1]}» omitido para ahorrar contexto]\n"
-            else "Adjunto «${m.groupValues[1]}»:\n```\n${m.groupValues[2]}\n```\n\n"
-        }.replace(regexImagen, "").trim()
-
-    /** Texto que ve el usuario en la burbuja: chips compactos en vez del contenido de los adjuntos. */
-    private fun visibleDeUsuario(guardado: String): String =
-        guardado.replace(regexAdjunto) { m ->
-            val lineas = m.groupValues[2].count { it == '\n' } + 1
-            "📎 ${m.groupValues[1]} ($lineas líneas)\n"
-        }.replace(regexImagen, "🖼 imagen adjunta\n").trim()
-
-    private fun carpetaChats() = File(filesDir, "conversaciones").apply { mkdirs() }
-    private fun archivoSesion(id: String) = File(carpetaChats(), "$id.json")
-
     private fun cargarSesionActual() {
-        val prefs = getSharedPreferences("chat_local", Context.MODE_PRIVATE)
-        sesionId = prefs.getString("sesion", null) ?: "actual"
-        if (!archivoSesion(sesionId).exists() && File(filesDir, "chat_historial.json").exists()) {
-            try {
-                archivoSesion(sesionId).writeText(File(filesDir, "chat_historial.json").readText())
-            } catch (_: Exception) {}
-        }
-        cargarSesion(sesionId)
+        cargarSesion(almacen.idActual())
     }
 
     private fun cargarSesion(id: String) {
         mensajes.clear()
         sesionId = id
-        try {
-            val arr = JSONArray(archivoSesion(id).readText())
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                mensajes.add(o.getString("r") to o.getString("t"))
-            }
-        } catch (_: Exception) {}
-        tituloSesion = tituloGuardado(id) ?: mensajes.firstOrNull { it.first == "u" }?.second
-            ?.let { visibleDeUsuario(it) }?.replace(Regex("\\s+"), " ")?.take(34) ?: "Nueva conversación"
-        getSharedPreferences("chat_local", Context.MODE_PRIVATE).edit().putString("sesion", id).apply()
+        mensajes.addAll(almacen.cargar(id))
+        tituloSesion = almacen.tituloGuardado(id) ?: mensajes.firstOrNull { it.first == "u" }?.second
+            ?.let { FormatoMensajes.visibleDeUsuario(it) }?.replace(Regex("\\s+"), " ")?.take(34) ?: "Nueva conversación"
+        almacen.fijarActual(id)
     }
 
     private fun guardarSesion() {
         try {
-            val arr = JSONArray()
-            mensajes.forEach { arr.put(JSONObject().put("r", it.first).put("t", it.second)) }
-            archivoSesion(sesionId).writeText(arr.toString())
+            almacen.guardar(sesionId, mensajes)
             renderSidebar()
         } catch (_: Exception) {}
     }
 
-    /** Título personalizado guardado en el archivo paralelo <id>.title (null si no existe). */
-    private fun tituloGuardado(id: String): String? =
-        File(carpetaChats(), "$id.title").takeIf { it.exists() }
-            ?.readText()?.trim()?.takeIf { it.isNotEmpty() }
-
     private fun renderSidebar() {
         listaConversaciones.removeAllViews()
-        val files = carpetaChats().listFiles()?.filter { it.extension == "json" }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        val files = almacen.archivosOrdenados()
         val fmt = SimpleDateFormat("d MMM · HH:mm", Locale.getDefault())
         val colorTexto = resolveTextColor()
         files.forEach { file ->
             val id = file.nameWithoutExtension
             val (title, count) = try {
                 val arr = JSONArray(file.readText())
-                val t = if (arr.length() > 0) visibleDeUsuario(arr.getJSONObject(0).getString("t")).replace(Regex("\\s+"), " ").take(34)
+                val t = if (arr.length() > 0) FormatoMensajes.visibleDeUsuario(arr.getJSONObject(0).getString("t")).replace(Regex("\\s+"), " ").take(34)
                         else "Nueva conversación"
                 t to arr.length()
             } catch (_: Exception) { "Nueva conversación" to 0 }
-            val nombre = tituloGuardado(id) ?: title
+            val nombre = almacen.tituloGuardado(id) ?: title
 
             val fila = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -360,8 +301,7 @@ class ChatActivity : AppCompatActivity() {
             })
             .setPositiveButton("Guardar") { _, _ ->
                 val nuevo = input.text.toString().trim()
-                val f = File(carpetaChats(), "$id.title")
-                if (nuevo.isEmpty()) f.delete() else f.writeText(nuevo.take(60))
+                almacen.guardarTitulo(id, nuevo)
                 if (id == sesionId) tituloSesion = nuevo.ifEmpty { "Nueva conversación" }
                 DebugLog.log("UI", "Conversación renombrada: $id -> ${nuevo.take(40)}")
                 renderSidebar()
@@ -376,14 +316,13 @@ class ChatActivity : AppCompatActivity() {
             .setTitle("Borrar conversación")
             .setMessage("¿Borrar «$nombre»? Esta acción no se puede deshacer.")
             .setPositiveButton("Borrar") { _, _ ->
-                archivoSesion(id).delete()
-                File(carpetaChats(), "$id.title").delete()
+                almacen.borrar(id)
                 DebugLog.log("UI", "Conversación borrada: $id")
                 if (id == sesionId) {
                     mensajes.clear()
                     sesionId = UUID.randomUUID().toString()
                     tituloSesion = "Nueva conversación"
-                    getSharedPreferences("chat_local", Context.MODE_PRIVATE).edit().putString("sesion", sesionId).apply()
+                    almacen.fijarActual(sesionId)
                     motor.nuevaConversacion()
                     render(null)
                     tvEstado.text = "Nueva conversación"
@@ -484,7 +423,7 @@ class ChatActivity : AppCompatActivity() {
         }
         run {
             val bubble = TextView(this).apply {
-                text = markdownBasico(if (rol == "m") visibleDeRespuesta(texto, !streaming) else visibleDeUsuario(texto))
+                text = markdown(if (rol == "m") FormatoMensajes.visibleDeRespuesta(texto, !streaming) else FormatoMensajes.visibleDeUsuario(texto))
                 textSize = Ajustes.tamanoTexto
                 setTextColor(if (rol == "u") Color.WHITE else resolveTextColor())
                 setPadding(16, 12, 16, 12)
@@ -504,7 +443,7 @@ class ChatActivity : AppCompatActivity() {
                 text = "Copiar"
                 setAllCaps(false)
                 minHeight = 34
-                setOnClickListener { copiar(visibleDeRespuesta(texto, true)) }
+                setOnClickListener { copiar(FormatoMensajes.visibleDeRespuesta(texto, true)) }
             }
             actions.addView(copy)
             val puedeRegenerar = index == mensajes.lastIndex && (modeloActual != null || modeloLlamaActual != null)
@@ -520,109 +459,6 @@ class ChatActivity : AppCompatActivity() {
             if (actions.childCount > 0) fila.addView(actions)
         }
         contenedor.addView(fila)
-    }
-
-    private fun markdownBasico(original: String): SpannableString {
-        val sinEnlaces = original.replace(Regex("\\[([^\\]]+)\\]\\((https?://[^)\\s]+)\\)")) {
-            val (etiqueta, url) = it.destructured
-            if (etiqueta.startsWith("http")) url else "$etiqueta ($url)"
-        }
-        val texto = sinEnlaces.replace(Regex("(?m)^([ \\t]*)\\*[ \\t]+"), "$1• ")
-        val s = android.text.SpannableStringBuilder()
-        var fin = 0
-        Regex("\\*\\*(.+?)\\*\\*").findAll(texto).forEach {
-            s.append(texto, fin, it.range.first)
-            val inicio = s.length
-            s.append(it.groupValues[1])
-            s.setSpan(StyleSpan(Typeface.BOLD), inicio, s.length, 0)
-            fin = it.range.last + 1
-        }
-        s.append(texto, fin, texto.length)
-        // Enlaces pulsables: se abren en el navegador, en una ventana nueva.
-        Regex("https?://[^\\s<>\"]+").findAll(s).forEach {
-            val url = it.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '»', '”', '*')
-            if (url.length < 11) return@forEach
-            val inicio = it.range.first
-            s.setSpan(object : android.text.style.ClickableSpan() {
-                override fun onClick(v: android.view.View) = abrirEnlace(url)
-                override fun updateDrawState(ds: android.text.TextPaint) {
-                    ds.isUnderlineText = true
-                    ds.color = Color.parseColor("#4DB6AC")
-                }
-            }, inicio, inicio + url.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        // Tarjetas de archivos entregados por el asistente.
-        Regex("(?m)^📦 Archivo · (.+?) · .*$").findAll(s).forEach {
-            val nombre = it.groupValues[1]
-            s.setSpan(object : android.text.style.ClickableSpan() {
-                override fun onClick(v: android.view.View) = ofrecerArchivo(nombre)
-                override fun updateDrawState(ds: android.text.TextPaint) {
-                    ds.isUnderlineText = true
-                    ds.color = Color.parseColor("#4DB6AC")
-                }
-            }, it.range.first, it.range.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        return SpannableString(s)
-    }
-
-    private var entregaPendiente: File? = null
-    private val selectorGuardarEntrega = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val f = entregaPendiente
-        entregaPendiente = null
-        if (uri != null && f != null) lifecycleScope.launch {
-            val mensaje = try {
-                withContext(Dispatchers.IO) {
-                    val salida = contentResolver.openOutputStream(uri) ?: error("No se pudo escribir el archivo")
-                    salida.use { o -> f.inputStream().use { it.copyTo(o) } }
-                }
-                "Guardado"
-            } catch (e: Exception) {
-                "No se pudo guardar: ${e.message ?: e.javaClass.simpleName}"
-            }
-            Toast.makeText(this@ChatActivity, mensaje, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun ofrecerArchivo(nombre: String) {
-        val f = com.ejemplo.chat.ia.Entregas.abrir(this, nombre)
-        if (f == null) {
-            Toast.makeText(this, "El archivo ya no está disponible", Toast.LENGTH_LONG).show()
-            return
-        }
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(nombre)
-            .setItems(arrayOf("Guardar en el móvil…", "Compartir o abrir con…")) { _, i ->
-                if (i == 0) { entregaPendiente = f; selectorGuardarEntrega.launch(nombre) } else compartirArchivo(f)
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun compartirArchivo(f: File) {
-        try {
-            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.archivos", f)
-            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "application/octet-stream"
-            val envio = Intent(Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(Intent.createChooser(envio, "Compartir o abrir con…"))
-        } catch (e: Exception) {
-            Toast.makeText(this, "No se pudo compartir: ${e.message ?: e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun abrirEnlace(url: String) {
-        try {
-            startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                )
-            )
-        } catch (e: Exception) {
-            Toast.makeText(this, "No hay ningún navegador para abrir el enlace", Toast.LENGTH_LONG).show()
-        }
     }
 
     private fun copiar(texto: String) {
@@ -954,15 +790,9 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
-    private fun nombreDe(uri: Uri): String = try {
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        } ?: uri.lastPathSegment ?: "archivo"
-    } catch (_: Exception) { uri.lastPathSegment ?: "archivo" }
-
     private fun adjuntar(uri: Uri) {
         lifecycleScope.launch {
-            val nombre = nombreDe(uri)
+            val nombre = adjuntosProc.nombreDe(uri)
             val mime = contentResolver.getType(uri) ?: ""
             val esImagen = mime.startsWith("image/") ||
                 Regex(".*\\.(jpe?g|png|webp|bmp|gif|heic)$", RegexOption.IGNORE_CASE).matches(nombre)
@@ -1007,7 +837,7 @@ class ChatActivity : AppCompatActivity() {
     private fun quitarAdjuntos() { adjuntos.clear(); tvAdjunto.visibility = View.GONE }
 
     private suspend fun adjuntarTexto(uri: Uri, nombre: String) {
-        val (texto, cortadoLectura) = withContext(Dispatchers.IO) { leerTexto(uri) }
+        val (texto, cortadoLectura) = withContext(Dispatchers.IO) { adjuntosProc.leerTexto(uri) }
         // Si no cabe en el contexto, se guarda en el Conocimiento y el asistente lo consulta por partes.
         val libre = limiteCaracteres() - adjuntos.sumOf { it.bloque?.length ?: 0 }
         if (Ajustes.herramientaConocimiento && modeloLlamaActual == null && (cortadoLectura || texto.length > libre)) {
@@ -1023,7 +853,7 @@ class ChatActivity : AppCompatActivity() {
         val usado = adjuntos.sumOf { it.bloque?.length ?: 0 }
         val libre = limiteCaracteres() - usado
         if (libre < 1_000) throw IllegalStateException("Ya hay demasiado contenido adjunto para este modelo. Quita algún adjunto (toca el aviso).")
-        val (final, recortado) = ajustar(texto, libre)
+        val (final, recortado) = adjuntosProc.ajustar(texto, libre)
         val limpio = final.replace("[[/ADJ]]", "[[ /ADJ]]")
         val lineas = limpio.count { it == '\n' } + 1
         val aviso = if (recortado || cortadoLectura) " · recortado" else ""
@@ -1031,70 +861,11 @@ class ChatActivity : AppCompatActivity() {
         DebugLog.log("ADJ", "texto adjunto «$nombre» · ${texto.length} car → ${limpio.length}${if (recortado) " (recortado por el medio)" else ""} · límite ${limiteCaracteres()}")
     }
 
-    /** Lee un archivo como texto (UTF-8, o Latin-1 si no es UTF-8 válido). Rechaza binarios. Máx. 3 MB. */
-    private fun leerTexto(uri: Uri): Pair<String, Boolean> {
-        val max = 3 * 1024 * 1024
-        val salida = java.io.ByteArrayOutputStream()
-        var cortado = false
-        contentResolver.openInputStream(uri)?.use { entrada ->
-            val tmp = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val n = entrada.read(tmp)
-                if (n < 0) break
-                if (total + n > max) { salida.write(tmp, 0, max - total); cortado = true; break }
-                salida.write(tmp, 0, n)
-                total += n
-            }
-        } ?: throw IllegalStateException("No se pudo abrir el archivo")
-        val bytes = salida.toByteArray()
-        if (bytes.isEmpty()) throw IllegalStateException("El archivo está vacío")
-        if (bytes.take(4096).any { it == 0.toByte() }) throw IllegalStateException("Eso no parece un archivo de texto (es binario).")
-        val texto = try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
-                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
-                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-        } catch (_: java.nio.charset.CharacterCodingException) {
-            if (cortado) String(bytes, Charsets.UTF_8) else String(bytes, Charsets.ISO_8859_1)
-        }
-        return texto to cortado
-    }
-
-    /**
-     * Prepara un texto (log, código, OCR) para el contexto: colapsa líneas idénticas consecutivas (los logs repiten mucho),
-     * acorta líneas enormes y, si aún no cabe, conserva el principio (30 %) y el final (70 %), que es donde suelen estar los errores.
-     * Devuelve el texto y si hubo que recortar por el medio.
-     */
-    private fun ajustar(original: String, limite: Int): Pair<String, Boolean> {
-        val sb = StringBuilder()
-        val colapsar = Ajustes.compactarRepetidas
-        var anterior: String? = null
-        var repes = 0
-        fun volcar() {
-            val a = anterior ?: return
-            sb.append(a)
-            if (repes > 1) sb.append("  (×$repes)")
-            sb.append('\n')
-        }
-        for (linea in original.lineSequence()) {
-            val l = (if (linea.length > 300) linea.take(300) + "…" else linea).trimEnd()
-            if (colapsar && l == anterior) repes++ else { volcar(); anterior = l; repes = 1 }
-        }
-        volcar()
-        val t = sb.toString().trimEnd()
-        if (t.length <= limite) return t to false
-        val cabeza = (limite * Ajustes.recorteCabeza / 100.0).toInt()
-        val cola = limite - cabeza
-        val omitidas = t.substring(cabeza, t.length - cola).count { it == '\n' }
-        return (t.take(cabeza) + "\n[… recortado: ~$omitidas líneas omitidas …]\n" + t.takeLast(cola)) to true
-    }
-
     private suspend fun adjuntarImagen(uri: Uri, nombre: String) {
-        val ruta = withContext(Dispatchers.IO) { reducirImagen(uri) } ?: throw IllegalStateException("No se pudo leer la imagen")
+        val ruta = withContext(Dispatchers.IO) { adjuntosProc.reducirImagen(uri) } ?: throw IllegalStateException("No se pudo leer la imagen")
         tvEstado.text = "Reconociendo texto de $nombre (OCR)…"
         val vision = modeloActual?.vision == true
-        val textoOcr = if (!Ajustes.ocrSiempre && vision) "" else try { ocr(ruta) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val textoOcr = if (!Ajustes.ocrSiempre && vision) "" else try { adjuntosProc.ocr(ruta) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             DebugLog.log("ADJ", "⚠ OCR falló: ${e.javaClass.simpleName}: ${e.message}")
             ""
         }
@@ -1104,51 +875,13 @@ class ChatActivity : AppCompatActivity() {
         adjuntos.removeAll { it.imagenRuta != null }
         val usado = adjuntos.sumOf { it.bloque?.length ?: 0 }
         val libre = (limiteCaracteres() - usado).coerceAtLeast(1_500)
-        val (final, recortado) = ajustar(textoOcr, libre)
+        val (final, recortado) = adjuntosProc.ajustar(textoOcr, libre)
         val bloque = if (final.isNotBlank()) "[[ADJ:$nombre · OCR]]\n${final.replace("[[/ADJ]]", "[[ /ADJ]]")}\n[[/ADJ]]" else null
         val lineas = if (final.isBlank()) 0 else final.count { it == '\n' } + 1
         val detalle = (if (vision) "la ve el modelo · " else "") + "OCR $lineas líneas" + if (recortado) " · recortado" else ""
         adjuntos.add(Adjunto(nombre, detalle, bloque, ruta))
         DebugLog.log("ADJ", "imagen adjunta «$nombre» · OCR ${textoOcr.length} car · visión=$vision · $ruta")
     }
-
-    private suspend fun ocr(ruta: String): String = suspendCancellableCoroutine { cont ->
-        val imagen = InputImage.fromFilePath(this, Uri.fromFile(File(ruta)))
-        reconocedor.process(imagen)
-            .addOnSuccessListener { r -> if (cont.isActive) cont.resume(r.text) }
-            .addOnFailureListener { e -> if (cont.isActive) cont.resumeWithException(e) }
-    }
-
-    /** Copia la imagen (máx. 1280 px, con la rotación EXIF aplicada) a filesDir/adjuntos para OCR, visión y "Regenerar". */
-    private fun reducirImagen(uri: Uri): String? {
-        val limites = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, limites) }
-        if (limites.outWidth <= 0 || limites.outHeight <= 0) return null
-        var muestra = 1
-        while (maxOf(limites.outWidth, limites.outHeight) / muestra > Ajustes.imagenMaxPx) muestra *= 2
-        val opciones = android.graphics.BitmapFactory.Options().apply { inSampleSize = muestra }
-        val bmp = contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opciones) } ?: return null
-        val orientacion = try {
-            contentResolver.openInputStream(uri)?.use {
-                android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
-            } ?: android.media.ExifInterface.ORIENTATION_NORMAL
-        } catch (_: Exception) { android.media.ExifInterface.ORIENTATION_NORMAL }
-        val grados = when (orientacion) {
-            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
-        }
-        val final = if (grados != 0f) {
-            android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, android.graphics.Matrix().apply { postRotate(grados) }, true)
-        } else bmp
-        val dir = File(filesDir, "adjuntos").apply { mkdirs() }
-        val f = File(dir, "img-${System.currentTimeMillis()}.jpg")
-        java.io.FileOutputStream(f).use { final.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
-        return f.absolutePath
-    }
-
-    // ───────────────────────── Conversación ─────────────────────────
 
     private fun nueva() {
         if (generando) return
@@ -1197,28 +930,6 @@ class ChatActivity : AppCompatActivity() {
     private var burbujaStreaming: TextView? = null
     private var jobTexto: Job? = null
 
-    /** Los modelos "razonadores" (DeepSeek-R1, Gemma con razonamiento...) escriben su pensamiento entre <think>…</think>: se muestra solo la respuesta. */
-    private fun visibleDeRespuesta(texto: String, finalizado: Boolean): String {
-        if (Ajustes.mostrarPensamiento && (texto.contains("<think>") || texto.contains("</think>"))) {
-            return texto.replace("<think>", "💭 Razonamiento:\n").replace("</think>", "\n\n— Respuesta —\n").trim()
-        }
-        val cierre = texto.lastIndexOf("</think>")
-        if (cierre >= 0) {
-            val resp = texto.substring(cierre + "</think>".length).trimStart()
-            return when {
-                resp.isNotEmpty() -> resp
-                finalizado -> "💭 El modelo terminó de pensar pero no escribió respuesta."
-                else -> "💭 Pensando…"
-            }
-        }
-        if (texto.contains("<think>")) {
-            val palabras = texto.substringAfter("<think>").trim().split(Regex("\\s+")).count { it.isNotEmpty() }
-            return if (finalizado) "💭 Se cortó mientras pensaba ($palabras palabras) y no llegó a responder. Prueba a repetir la pregunta."
-                   else "💭 Pensando… ($palabras palabras)"
-        }
-        return texto
-    }
-
     private suspend fun generarLlama(prompt: String) {
         val respuesta = StringBuilder()
         render("")                       // crea la burbuja en streaming
@@ -1232,7 +943,7 @@ class ChatActivity : AppCompatActivity() {
                 val ahora = System.currentTimeMillis()
                 if (ahora - ultimoRender >= 120) {
                     ultimoRender = ahora
-                    burbujaStreaming?.text = markdownBasico(visibleDeRespuesta(respuesta.toString(), false))
+                    burbujaStreaming?.text = markdown(FormatoMensajes.visibleDeRespuesta(respuesta.toString(), false))
                     val seg = ((ahora - inicio) / 1000.0).coerceAtLeast(0.1)
                     tvEstado.text = "${modeloLlamaActual?.nombre ?: "Modelo"} · $trozos trozos · ${"%.1f".format(trozos / seg)}/s · ■ para detener"
                     scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -1256,7 +967,7 @@ class ChatActivity : AppCompatActivity() {
                     val ahora = System.currentTimeMillis()
                     if (ahora - ultimoRender >= 120) {
                         ultimoRender = ahora
-                        burbujaStreaming?.text = markdownBasico(visibleDeRespuesta(respuesta.toString(), false))
+                        burbujaStreaming?.text = markdown(FormatoMensajes.visibleDeRespuesta(respuesta.toString(), false))
                         tvEstado.text = "${modeloActual?.nombre ?: "Modelo"} · ${respuesta.length} caracteres · ■ para detener"
                         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
                     }
@@ -1291,9 +1002,9 @@ class ChatActivity : AppCompatActivity() {
     private fun generarDesde(guardado: String, guardar: Boolean) {
         generando = true; actualizarBotonEnvio()
         val esPrimero = mensajes.indexOfFirst { it.first == "u" } == mensajes.indexOfLast { it.first == "u" }
-        val prompt = paraModelo(guardado).let { if (esPrimero) conSistema(it) else it }
+        val prompt = FormatoMensajes.paraModelo(guardado).let { if (esPrimero) conSistema(it) else it }
         if (Ajustes.mantenerPantalla) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val ruta = regexImagen.find(guardado)?.groupValues?.get(1)?.takeIf { File(it).exists() && modeloActual?.vision == true }
+        val ruta = FormatoMensajes.regexImagen.find(guardado)?.groupValues?.get(1)?.takeIf { File(it).exists() && modeloActual?.vision == true }
         val nombreModelo = modeloLlamaActual?.nombre ?: modeloActual?.nombre ?: ""
         val backend = if (modeloLlamaActual != null) "llama.cpp" else "LiteRT"
         tvEstado.text = "Generando · $nombreModelo"
