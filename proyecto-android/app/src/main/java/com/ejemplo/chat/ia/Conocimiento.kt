@@ -286,7 +286,7 @@ object Conocimiento {
         for (union in listOf(" ", " OR ")) {
             val q = t.joinToString(union) { "$it*" }
             val filas = db.rawQuery(
-                "SELECT d.nombre, t.n, d.partes, t.linea, snippet(ft, '«', '»', '…', 0, 28) " +
+                "SELECT d.nombre, t.n, d.partes, t.linea, snippet(ft, '', '', '…', 0, 28) " +
                     "FROM ft JOIN trozo t ON t.id = ft.docid JOIN doc d ON d.id = t.doc WHERE ft MATCH ? LIMIT 8",
                 arrayOf(q)
             ).use { cur ->
@@ -296,7 +296,7 @@ object Conocimiento {
                 }
             }
             if (filas.isNotEmpty()) return filas.joinToString("\n\n") +
-                "\n\nPara ver una parte completa usa leerParte con el nombre del documento y el número de parte."
+                "\n\nSon solo fragmentos. Para el contenido exacto de un documento usa leerParte con su nombre y el número de parte."
         }
         return if (resumen(c).first == 0) "El conocimiento está vacío." else "Sin resultados para «$consulta». Prueba con otras palabras o con listarConocimiento."
     }
