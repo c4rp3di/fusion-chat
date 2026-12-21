@@ -65,6 +65,10 @@ class AjustesHerramientasActivity : AjustesBase() {
         selector("Perfil", nombres, actual, Perfiles.TODOS.getOrNull(actual)?.descripcion ?: "Has activado o desactivado herramientas a mano.") { i ->
             if (i < Perfiles.TODOS.size) { Perfiles.aplicar(Perfiles.TODOS[i]); construir() }
         }
+        val coste = Perfiles.costeTokens(Ajustes.proyecto.isNotEmpty(), com.ejemplo.chat.ia.GitHub.configurado(this))
+        val contexto = Ajustes.contextoLiteRT
+        anadir(nota("Las herramientas activas ocupan unos $coste tokens de los $contexto de contexto (${coste * 100 / contexto} %)." +
+            if (coste * 100 / contexto > 35) " Es mucho: quedará poco sitio para la conversación. Reduce el perfil o sube el contexto en Modelos y rendimiento." else ""))
         titulo("Herramientas activas")
         interruptor("Calculadora", Ajustes.herramientaCalculadora) { Ajustes.herramientaCalculadora = it }
         interruptor("Fecha y hora", Ajustes.herramientaFecha) { Ajustes.herramientaFecha = it }
