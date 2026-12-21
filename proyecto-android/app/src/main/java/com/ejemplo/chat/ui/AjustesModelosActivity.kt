@@ -82,6 +82,12 @@ class AjustesModelosActivity : AjustesBase() {
             Ajustes.hilos = it
         }
         val opcionesCtx = listOf(2048, 4096, 8192, 16384)
+        val opcionesLite = listOf(4096, 6144, 8192, 12288, 16384)
+        selector("Contexto de Gemma (LiteRT)", opcionesLite.map { "$it tokens" + if (it == 8192) " (recomendado)" else "" },
+            opcionesLite.indexOf(Ajustes.contextoLiteRT).coerceAtLeast(0),
+            "Cuánto cabe entre la conversación, las herramientas activas y la respuesta. Si sale «Se llenó el contexto», sube este valor o quita herramientas. Más contexto = más memoria. Se aplica al recargar el modelo.") {
+            Ajustes.contextoLiteRT = opcionesLite[it]
+        }
         val ctx = Ajustes.contexto
         selector("Tamaño de contexto", opcionesCtx.map { "$it tokens (≈ ${it * 112 / 1024} MB con Llama 3.2 3B · ${it * 64 / 1024} MB con el 1B)" },
             opcionesCtx.indexOf(ctx).coerceAtLeast(0),
