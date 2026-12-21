@@ -42,6 +42,20 @@ object Perfiles {
             Ajustes.herramientaConocimiento == p.conocimiento && Ajustes.memoriaActiva == p.memoria &&
             Ajustes.githubHerramientas == p.github
 
+    /** Tokens aproximados que ocupan las definiciones de las herramientas activas (medidos sobre sus descripciones). */
+    fun costeTokens(proyectoAbierto: Boolean, githubConfigurado: Boolean): Int {
+        var t = 0
+        if (Ajustes.herramientaCalculadora) t += 100
+        if (Ajustes.herramientaFecha) t += 290
+        if (Ajustes.herramientaWeb) t += 200
+        if (Ajustes.herramientaConocimiento) t += 420
+        if (Ajustes.memoriaActiva) t += 550
+        if (Ajustes.herramientaEntrega) t += 160
+        if (proyectoAbierto) t += 730
+        if (Ajustes.githubHerramientas && githubConfigurado) t += 270 + (if (Ajustes.githubEscritura) 660 else 0)
+        return t
+    }
+
     /** Índice del perfil que coincide con los interruptores actuales, o -1 si están personalizados. */
     fun actual(): Int = TODOS.indexOfFirst { coincide(it) }
 
