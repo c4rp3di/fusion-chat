@@ -189,7 +189,9 @@ class ChatActivity : AppCompatActivity() {
         if (modeloLlamaActual == null && Ajustes.githubHerramientas && com.ejemplo.chat.ia.GitHub.configurado(this)) {
             antes.add("GitHub: tienes acceso al repositorio ${Ajustes.githubRepo} con las herramientas github… (workflows, ejecuciones y errores de compilación" +
                 (if (Ajustes.githubEscritura) "; subir cambios a una rama nueva, abrir pull requests y lanzar workflows" else "") +
-                "). Nunca escribes en la rama principal ni fusionas, y todo lo que escribes lo confirma el usuario.")
+                "). " + (if (Ajustes.githubEscritura && Ajustes.githubRamaPrincipal)
+                    "Por defecto escribes en una rama nueva; solo publicas directo en la rama principal (destino «principal») si el usuario lo pide expresamente. "
+                else "Nunca escribes en la rama principal. ") + "No fusionas, y todo lo que escribes lo confirma el usuario.")
         }
         return if (antes.isEmpty()) texto else antes.joinToString("\n\n") + "\n\n" + texto
     }
@@ -1021,7 +1023,17 @@ class ChatActivity : AppCompatActivity() {
                 DebugLog.log("GEN", "cancelada · $backend"); throw e
             } catch (e: Exception) {
                 DebugLog.log("GEN", "⚠ excepción $backend: ${e.javaClass.name}: ${e.message}")
-                mensajes.add("m" to "Error: ${e.message ?: e.javaClass.simpleName}")
+                val aviso = e.message ?: e.javaClass.simpleName
+                val lleno = modeloLlamaActual == null && ("exceeds available state entries" in aviso || "Exceeding the maximum number of tokens" in aviso)
+                if (lleno) {
+                    // El motor no puede seguir con la conversación llena: se reinicia su contexto (el chat visible se conserva).
+                    try { motor.nuevaConversacion() } catch (_: Exception) {}
+                    mensajes.add("m" to "⚠ Se llenó el contexto del modelo (${Ajustes.contextoLiteRT} tokens): la conversación y las herramientas activas ocupan demasiado.\n\n" +
+                        "He reiniciado la memoria de trabajo del modelo; el chat se conserva, pero no recordará lo anterior. Para que no se repita: " +
+                        "elige un perfil con menos herramientas (Ajustes › Herramientas) o sube el contexto (Ajustes › Modelos y rendimiento).")
+                } else {
+                    mensajes.add("m" to "Error: $aviso")
+                }
                 render(null)
             } finally {
                 progreso.visibility = View.GONE
