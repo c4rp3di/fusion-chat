@@ -24,7 +24,7 @@ class HerramientaGitHubLectura(
     private fun hacer(aviso: String, tarea: () -> String): String {
         alUsar(aviso.trim())
         return try {
-            tarea()
+            ConsumoContexto.resultado(tarea())
         } catch (e: Exception) {
             alUsar("Falló: ${e.message}")
             "Error: ${e.message}. No inventes el contenido."
@@ -70,7 +70,7 @@ class HerramientaGitHubEscritura(
     private fun hacer(aviso: String, tarea: () -> String): String {
         alUsar(aviso.trim())
         return try {
-            tarea()
+            ConsumoContexto.resultado(tarea())
         } catch (e: Exception) {
             alUsar("Falló: ${e.message}")
             "Error: ${e.message}. No inventes el resultado."
