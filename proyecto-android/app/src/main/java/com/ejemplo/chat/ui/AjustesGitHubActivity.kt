@@ -47,7 +47,21 @@ class AjustesGitHubActivity : AjustesBase() {
         titulo("GitHub (solo lectura)")
         anadir(nota("Crea en GitHub un token «fine-grained» limitado a ese repositorio. Para leer y ver compilaciones: Contents y Actions en «Read-only». Para escribir: Contents, Pull requests y Actions en «Read and write». No des el permiso «Workflows»: así no podrá modificar tus workflows. El token se guarda cifrado y el modelo nunca lo ve."))
         interruptor("Permitir escribir en GitHub", Ajustes.githubEscritura,
-            "Ramas nuevas devchat/…, pull requests y lanzar workflows, siempre con tu confirmación. Nunca la rama principal ni fusionar.") { Ajustes.githubEscritura = it }
+            "Ramas nuevas devchat/…, pull requests y lanzar workflows, siempre con tu confirmación. No fusiona ni borra.") { Ajustes.githubEscritura = it }
+        interruptor("Permitir commits directos a la rama principal", Ajustes.githubRamaPrincipal,
+            "⚠ Sin pull request: lo que confirmes se publica ya en la rama principal. Solo funciona con «Permitir escribir» activado y si la rama no está protegida.") { activo ->
+            if (activo) {
+                AlertDialog.Builder(this)
+                    .setTitle("¿Permitir commits directos?")
+                    .setMessage("El asistente podrá publicar cambios directamente en la rama principal de ${Ajustes.githubRepo.ifEmpty { "tu repositorio" }}, sin pull request. Cada vez verás el cambio y tendrás que confirmarlo, pero si lo aceptas ya no hay revisión posterior.")
+                    .setPositiveButton("Permitir") { _, _ -> Ajustes.githubRamaPrincipal = true; construir() }
+                    .setNegativeButton("Cancelar") { _, _ -> construir() }
+                    .setOnCancelListener { construir() }
+                    .show()
+            } else {
+                Ajustes.githubRamaPrincipal = false
+            }
+        }
         val listo = com.ejemplo.chat.ia.GitHub.configurado(this)
         if (listo) anadir(nota("Repositorio: ${Ajustes.githubRepo}" + (if (Ajustes.githubRama.isNotEmpty()) " (rama ${Ajustes.githubRama})" else "") + " · token guardado"))
         anadir(boton(if (listo) "Cambiar repositorio o token" else "Configurar repositorio y token") { dialogoGitHub() })
