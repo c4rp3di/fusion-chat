@@ -161,17 +161,97 @@ class ChatActivity : AppCompatActivity() {
      * [[ADJ:nombre]]…[[/ADJ]]; aquí se convierten a texto para el modelo. Solo el último mensaje con adjuntos conserva
      * su contenido: los anteriores se sustituyen por una nota para no llenar el contexto.
      */
-    private fun historialTexto(): List<Pair<String, String>> {
+    // ── Contexto del modelo ────────────────────────────────────────────────────────────────
+    // Todo lo que depende del motor está en perfilContexto() y recrearContextoMotor(): un modelo nuevo solo añade ahí su rama.
+
+    /** Índice del primer mensaje de [mensajes] que conoce el motor tras la última vez que se recreó su conversación. */
+    private var desdeMotor = 0
+
+    private fun limpiarMensajes() { mensajes.clear(); desdeMotor = 0 }
+
+    private fun perfilContexto(): com.ejemplo.chat.ia.PerfilContexto =
+        if (modeloLlamaActual != null)
+            com.ejemplo.chat.ia.PerfilContexto(Ajustes.contexto, Ajustes.maxTokens.coerceIn(256, Ajustes.contexto / 3), 0)
+        else
+            com.ejemplo.chat.ia.PerfilContexto(
+                Ajustes.contextoLiteRT, 1200,
+                com.ejemplo.chat.ia.Perfiles.costeTokens(Ajustes.proyecto.isNotEmpty(), com.ejemplo.chat.ia.GitHub.configurado(this))
+            )
+
+    /** Recrea la conversación del motor con el historial reciente, sin el último mensaje (que se envía a continuación). */
+    private suspend fun recrearContextoMotor() {
+        if (modeloLlamaActual != null) restaurarContextoLlama(excluirUltimo = true)
+        else motor.nuevaConversacion(historialTexto().dropLast(1))
+    }
+
+    /** Aviso al modelo de que parte de la conversación ya no está en su memoria de trabajo. */
+    private fun notaOmitidos(): String =
+        "Nota: los mensajes anteriores de esta conversación ya no están en tu memoria de trabajo." +
+            if (modeloLlamaActual == null && Ajustes.memoriaActiva) " Si necesitas un dato de ellos, búscalo con buscarConversaciones." else ""
+
+    /** Todos los mensajes tal como los ve el modelo, sin recortar y sin las instrucciones del sistema. */
+    private fun historialBase(): List<Pair<String, String>> {
         val ultimoConAdjuntos = mensajes.indexOfLast { it.first == "u" && it.second.contains("[[ADJ:") }
-        val primerUsuario = mensajes.indexOfFirst { it.first == "u" }
         return mensajes.mapIndexed { i, msg ->
             if (msg.first != "u") msg.first to FormatoMensajes.limpiarMarcas(msg.second)
             else {
                 val t = if (i == ultimoConAdjuntos || !msg.second.contains("[[ADJ:")) FormatoMensajes.paraModelo(msg.second)
                         else FormatoMensajes.paraModelo(msg.second, omitirContenido = true)
-                msg.first to (if (i == primerUsuario) conSistema(t) else t)
+                msg.first to t
             }
         }
+    }
+
+    /**
+     * Historial con el que se (re)crea la conversación del motor: los mensajes recientes que caben con holgura (la mitad
+     * del espacio libre). El chat que ve el usuario no se toca. Las instrucciones, la memoria y el aviso de que hay
+     * mensajes fuera van en el primer mensaje que se conserva.
+     */
+    private fun historialTexto(): List<Pair<String, String>> {
+        val base = historialBase()
+        val desde = if (Ajustes.compactarContexto) {
+            val p = perfilContexto()
+            val presupuesto = ((p.ventana - p.reservaRespuesta - p.tokensFijos) * 0.5).toInt().coerceAtLeast(600)
+            com.ejemplo.chat.ia.Compactador.desde(base.map { it.first }, base.map { it.second.length }, presupuesto)
+        } else 0
+        desdeMotor = desde
+        val corte = base.drop(desde)
+        val primerUsuario = corte.indexOfFirst { it.first == "u" }
+        return corte.mapIndexed { i, m ->
+            if (i == primerUsuario) m.first to ((if (desde > 0) notaOmitidos() + "\n\n" else "") + conSistema(m.second)) else m
+        }
+    }
+
+    /**
+     * Antes de enviar: si el mensaje no cabe con holgura en lo que le queda al motor, se recrea su conversación solo con
+     * los mensajes recientes. Devuelve null si no hizo falta, o si el motor se quedó sin historial (true) o con él (false).
+     */
+    private suspend fun compactarSiHaceFalta(prompt: String): Boolean? {
+        if (!Ajustes.compactarContexto) return null
+        val p = perfilContexto()
+        val limite = p.ventana - p.reservaRespuesta
+        val enMotor = historialBase().drop(desdeMotor).dropLast(1).sumOf { it.second.length }
+        val usado = p.tokensFijos + com.ejemplo.chat.ia.Compactador.tokens(enMotor) +
+            com.ejemplo.chat.ia.Compactador.tokens(com.ejemplo.chat.ia.ConsumoContexto.caracteres()) +
+            com.ejemplo.chat.ia.Compactador.tokens(prompt.length)
+        if (usado <= limite * 0.85) return null
+        val total = historialBase().size
+        val antes = total - 1 - desdeMotor
+        tvEstado.text = "Compactando el contexto…"
+        recrearContextoMotor()
+        val despues = (total - 1 - desdeMotor).coerceAtLeast(0)
+        DebugLog.log("CTX", "compactado · uso estimado $usado de $limite tokens · mensajes en el motor $antes → $despues")
+        return desdeMotor >= total - 1
+    }
+
+    /** Fragmentos de los mensajes que quedaron fuera del contexto y que tratan de lo que se pregunta ahora. */
+    private fun recuerdosDeLoOmitido(consulta: String): String {
+        if (!Ajustes.recuperarOmitido || desdeMotor <= 0) return ""
+        val fragmentos = com.ejemplo.chat.ia.Recuperador.buscar(historialBase().take(desdeMotor), consulta)
+        if (fragmentos.isEmpty()) return ""
+        DebugLog.log("CTX", "recuperados ${fragmentos.size} fragmentos de mensajes anteriores")
+        return "[Datos de esta conversación que ya no están en tu memoria de trabajo; úsalos solo si vienen al caso:\n" +
+            fragmentos.joinToString("\n") { "- ${if (it.rol == "u") "Usuario" else "Asistente"}: ${it.texto}" } + "]"
     }
 
     /** Instrucciones del sistema (Ajustes): se anteponen al primer mensaje del usuario de la conversación. */
@@ -201,7 +281,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun cargarSesion(id: String) {
-        mensajes.clear()
+        limpiarMensajes()
         sesionId = id
         mensajes.addAll(almacen.cargar(id))
         tituloSesion = almacen.tituloGuardado(id) ?: mensajes.firstOrNull { it.first == "u" }?.second
@@ -321,7 +401,7 @@ class ChatActivity : AppCompatActivity() {
                 almacen.borrar(id)
                 DebugLog.log("UI", "Conversación borrada: $id")
                 if (id == sesionId) {
-                    mensajes.clear()
+                    limpiarMensajes()
                     sesionId = UUID.randomUUID().toString()
                     tituloSesion = "Nueva conversación"
                     almacen.fijarActual(sesionId)
@@ -889,7 +969,7 @@ class ChatActivity : AppCompatActivity() {
         if (generando) return
         if (mensajes.isNotEmpty()) guardarSesion()
         sesionId = UUID.randomUUID().toString()
-        mensajes.clear()
+        limpiarMensajes()
         tituloSesion = "Nueva conversación"
         getSharedPreferences("chat_local", Context.MODE_PRIVATE).edit().putString("sesion", sesionId).apply()
         quitarAdjuntos()
@@ -1015,7 +1095,11 @@ class ChatActivity : AppCompatActivity() {
         val inicio = System.currentTimeMillis()
         lifecycleScope.launch {
             try {
-                if (modeloLlamaActual != null) generarLlama(prompt) else generarLiteRT(prompt, ruta)
+                val sinHistorial = compactarSiHaceFalta(prompt)
+                var promptFinal = if (sinHistorial == true && !esPrimero) (if (desdeMotor > 0) notaOmitidos() + "\n\n" else "") + conSistema(prompt) else prompt
+                val recuerdos = recuerdosDeLoOmitido(FormatoMensajes.visibleDeUsuario(guardado))
+                if (recuerdos.isNotEmpty()) promptFinal = recuerdos + "\n\n" + promptFinal
+                if (modeloLlamaActual != null) generarLlama(promptFinal) else generarLiteRT(promptFinal, ruta)
                 if (guardar) guardarSesion()
                 render(null)
                 DebugLog.log("GEN", "fin · $backend · ${System.currentTimeMillis() - inicio} ms · ${DebugLog.mem()}")
@@ -1031,6 +1115,7 @@ class ChatActivity : AppCompatActivity() {
                     mensajes.add("m" to "⚠ Se llenó el contexto del modelo (${Ajustes.contextoLiteRT} tokens): la conversación y las herramientas activas ocupan demasiado.\n\n" +
                         "He reiniciado la memoria de trabajo del modelo; el chat se conserva, pero no recordará lo anterior. Para que no se repita: " +
                         "elige un perfil con menos herramientas (Ajustes › Herramientas) o sube el contexto (Ajustes › Modelos y rendimiento).")
+                    desdeMotor = mensajes.size
                 } else {
                     mensajes.add("m" to "Error: $aviso")
                 }
@@ -1077,7 +1162,7 @@ class ChatActivity : AppCompatActivity() {
 
         // Todas las conversaciones borradas
         if (datos?.getBooleanExtra(AjustesActivity.EXTRA_CONVERSACIONES_BORRADAS, false) == true) {
-            mensajes.clear()
+            limpiarMensajes()
             sesionId = UUID.randomUUID().toString()
             tituloSesion = "Nueva conversación"
             getSharedPreferences("chat_local", Context.MODE_PRIVATE).edit().putString("sesion", sesionId).apply()
