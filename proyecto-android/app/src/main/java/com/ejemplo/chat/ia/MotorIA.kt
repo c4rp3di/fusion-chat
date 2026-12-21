@@ -185,8 +185,10 @@ class MotorIA(private val context: Context) {
 
     private fun config(ruta: String, cache: String, gpu: Boolean, vision: Boolean): EngineConfig {
         val fondo = if (gpu) Backend.GPU() else Backend.CPU()
-        return if (vision) EngineConfig(modelPath = ruta, backend = fondo, visionBackend = fondo, cacheDir = cache)
-        else EngineConfig(modelPath = ruta, backend = fondo, cacheDir = cache)
+        // maxNumTokens es la ventana de contexto: sin ella se usa la del modelo, y con muchas herramientas se llena enseguida.
+        val contexto = Ajustes.contextoLiteRT
+        return if (vision) EngineConfig(modelPath = ruta, backend = fondo, visionBackend = fondo, maxNumTokens = contexto, cacheDir = cache)
+        else EngineConfig(modelPath = ruta, backend = fondo, maxNumTokens = contexto, cacheDir = cache)
     }
 
     // historial: lista de pares (rol, texto) con rol "u" (usuario) o "m" (modelo).
