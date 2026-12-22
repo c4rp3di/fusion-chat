@@ -78,6 +78,13 @@ class HerramientaMemoria(
         }
     }
 
+    @Tool(description = "Abre un apartado de esta conversación (los del índice de apartados anteriores) y devuelve los mensajes originales de ese tramo.")
+    fun abrirApartado(
+        @ToolParam(description = "Número del apartado, como aparece en el índice") numero: String
+    ): String = hacer("Abriendo el apartado $numero") {
+        ConversacionActual.abrir(numero.trim().toIntOrNull() ?: throw IllegalArgumentException("número no válido"))
+    }
+
     @Tool(description = "Busca palabras en las conversaciones anteriores del usuario. Devuelve fragmentos con la fecha y el título de la conversación.")
     fun buscarConversaciones(
         @ToolParam(description = "Palabras clave") consulta: String
