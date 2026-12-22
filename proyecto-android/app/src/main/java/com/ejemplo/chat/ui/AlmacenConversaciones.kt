@@ -98,7 +98,19 @@ class AlmacenConversaciones(private val c: Context) {
         if (titulo.isBlank()) f.delete() else f.writeText(titulo.trim().take(60))
     }
 
+    /** Apartados de la conversación (archivo <id>.apartados; la extensión evita que cuente como conversación). */
+    fun cargarApartados(id: String): List<com.ejemplo.chat.ia.Apartado> {
+        val f = File(carpeta(), "$id.apartados")
+        return if (f.exists()) com.ejemplo.chat.ia.Apartados.deJson(f.readText()) else emptyList()
+    }
+
+    fun guardarApartados(id: String, lista: List<com.ejemplo.chat.ia.Apartado>) {
+        val f = File(carpeta(), "$id.apartados")
+        if (lista.isEmpty()) f.delete() else f.writeText(com.ejemplo.chat.ia.Apartados.aJson(lista))
+    }
+
     fun borrar(id: String) {
+        File(carpeta(), "$id.apartados").delete()
         archivo(id).delete()
         File(carpeta(), "$id.title").delete()
     }
