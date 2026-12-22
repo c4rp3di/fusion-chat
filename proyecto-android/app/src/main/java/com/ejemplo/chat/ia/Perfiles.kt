@@ -49,7 +49,7 @@ object Perfiles {
         if (Ajustes.herramientaFecha) t += 290
         if (Ajustes.herramientaWeb) t += 200
         if (Ajustes.herramientaConocimiento) t += 420
-        if (Ajustes.memoriaActiva) t += 550
+        if (Ajustes.memoriaActiva) t += 640
         if (Ajustes.herramientaEntrega) t += 160
         if (proyectoAbierto) t += 730
         if (Ajustes.githubHerramientas && githubConfigurado) t += 270 + (if (Ajustes.githubEscritura) 660 else 0)
