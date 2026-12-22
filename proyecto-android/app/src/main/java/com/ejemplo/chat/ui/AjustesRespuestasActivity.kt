@@ -130,6 +130,10 @@ class AjustesRespuestasActivity : AjustesBase() {
             "Cuando la conversación se acerca al límite del modelo, los mensajes más antiguos dejan de enviarse al modelo (siguen en tu chat) y se recortan los resultados muy largos de las herramientas. Vale para Gemma y para Llama.") {
             Ajustes.compactarContexto = it
         }
+        interruptor("Crear apartados al compactar", Ajustes.apartados,
+            "Los mensajes que salen del contexto se agrupan en apartados: un resumen sin inventar nada (preguntas, archivos, herramientas, cifras) y un enlace a los mensajes originales. El modelo ve un índice y, si preguntas por algo de un apartado, la app abre el enlace.") {
+            Ajustes.apartados = it
+        }
         interruptor("Recuperar datos de mensajes antiguos", Ajustes.recuperarOmitido,
             "Si tu pregunta se parece a algo que quedó fuera del contexto, la app añade unos fragmentos de esa parte de la conversación al mensaje. Lo hace la app, así que funciona con cualquier modelo.") {
             Ajustes.recuperarOmitido = it
