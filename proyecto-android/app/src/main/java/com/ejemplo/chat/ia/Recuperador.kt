@@ -15,7 +15,11 @@ object Recuperador {
         "tengo", "tiene", "hacer", "puedes", "quiero", "algo", "entonces", "vale", "hola", "gracias", "antes", "hemos", "dijiste",
         "habia", "hablamos", "that", "this", "with", "what", "where", "from", "have")
 
-    private fun plano(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(marcas, "").lowercase()
+    fun plano(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(marcas, "").lowercase()
+
+    /** Cuántas veces aparece cada palabra con contenido (sin acentos ni mayúsculas). */
+    fun frecuencias(texto: String): Map<String, Int> =
+        palabras.findAll(plano(texto)).map { it.value }.filter { it !in sinValor }.groupingBy { it }.eachCount()
 
     fun terminos(consulta: String): List<String> =
         palabras.findAll(plano(consulta)).map { it.value }.filter { it !in sinValor }.distinct().take(8).toList()
