@@ -167,7 +167,17 @@ class ChatActivity : AppCompatActivity() {
     /** Índice del primer mensaje de [mensajes] que conoce el motor tras la última vez que se recreó su conversación. */
     private var desdeMotor = 0
 
-    private fun limpiarMensajes() { mensajes.clear(); desdeMotor = 0 }
+    /** Tramos de la conversación que salieron del contexto del modelo: resumen + enlace a los mensajes originales. */
+    private var apartados = mutableListOf<com.ejemplo.chat.ia.Apartado>()
+    private var forzarCompactacion = false
+    private val posiciones = mutableMapOf<Int, Int>()
+
+    private fun limpiarMensajes() { mensajes.clear(); desdeMotor = 0; apartados.clear() }
+
+    /** Quita los apartados que apuntan a mensajes que ya no existen (por ejemplo, tras regenerar). */
+    private fun sanearApartados() {
+        apartados.removeAll { it.desde < 0 || it.desde > it.hasta || it.hasta >= mensajes.size }
+    }
 
     private fun perfilContexto(): com.ejemplo.chat.ia.PerfilContexto =
         if (modeloLlamaActual != null)
@@ -184,10 +194,15 @@ class ChatActivity : AppCompatActivity() {
         else motor.nuevaConversacion(historialTexto().dropLast(1))
     }
 
-    /** Aviso al modelo de que parte de la conversación ya no está en su memoria de trabajo. */
-    private fun notaOmitidos(): String =
-        "Nota: los mensajes anteriores de esta conversación ya no están en tu memoria de trabajo." +
-            if (modeloLlamaActual == null && Ajustes.memoriaActiva) " Si necesitas un dato de ellos, búscalo con buscarConversaciones." else ""
+    /** Aviso al modelo de que parte de la conversación ya no está en su memoria de trabajo, con el índice de apartados. */
+    private fun notaOmitidos(): String {
+        val conHerramientas = modeloLlamaActual == null && Ajustes.memoriaActiva
+        val indice = if (Ajustes.apartados) com.ejemplo.chat.ia.Apartados.indice(apartados, desdeMotor) else ""
+        return "Nota: los mensajes anteriores de esta conversación ya no están en tu memoria de trabajo." +
+            (if (conHerramientas) " Si necesitas un dato de ellos, búscalo con buscarConversaciones." else "") +
+            (if (indice.isNotEmpty()) "\nApartados anteriores de esta conversación:\n$indice" +
+                (if (conHerramientas) "\nPara ver uno, usa abrirApartado con su número." else "") else "")
+    }
 
     /** Todos los mensajes tal como los ve el modelo, sin recortar y sin las instrucciones del sistema. */
     private fun historialBase(): List<Pair<String, String>> {
@@ -211,15 +226,30 @@ class ChatActivity : AppCompatActivity() {
         val base = historialBase()
         val desde = if (Ajustes.compactarContexto) {
             val p = perfilContexto()
-            val presupuesto = ((p.ventana - p.reservaRespuesta - p.tokensFijos) * 0.5).toInt().coerceAtLeast(600)
+            val indice = if (Ajustes.apartados) 300 else 0
+            val presupuesto = if (forzarCompactacion) 500
+                else ((p.ventana - p.reservaRespuesta - p.tokensFijos - indice) * 0.5).toInt().coerceAtLeast(600)
             com.ejemplo.chat.ia.Compactador.desde(base.map { it.first }, base.map { it.second.length }, presupuesto)
         } else 0
         desdeMotor = desde
+        registrarApartados(base, desde)
         val corte = base.drop(desde)
         val primerUsuario = corte.indexOfFirst { it.first == "u" }
         return corte.mapIndexed { i, m ->
             if (i == primerUsuario) m.first to ((if (desde > 0) notaOmitidos() + "\n\n" else "") + conSistema(m.second)) else m
         }
+    }
+
+    /** Los mensajes anteriores a [hasta] ya no están en el motor: los que aún no tienen apartado se agrupan en uno nuevo. */
+    private fun registrarApartados(base: List<Pair<String, String>>, hasta: Int) {
+        if (!Ajustes.apartados || hasta <= 0) return
+        val cubierto = (apartados.maxOfOrNull { it.hasta } ?: -1) + 1
+        if (hasta <= cubierto) return
+        val nuevos = com.ejemplo.chat.ia.Apartados.crear(mensajes, base, cubierto, hasta) { FormatoMensajes.visibleDeUsuario(it) }
+        if (nuevos.isEmpty()) return
+        apartados.addAll(nuevos)
+        try { almacen.guardarApartados(sesionId, apartados) } catch (_: Exception) {}
+        DebugLog.log("CTX", "apartados nuevos: ${nuevos.size} (mensajes ${cubierto + 1}–$hasta)")
     }
 
     /**
@@ -233,7 +263,8 @@ class ChatActivity : AppCompatActivity() {
         val enMotor = historialBase().drop(desdeMotor).dropLast(1).sumOf { it.second.length }
         val usado = p.tokensFijos + com.ejemplo.chat.ia.Compactador.tokens(enMotor) +
             com.ejemplo.chat.ia.Compactador.tokens(com.ejemplo.chat.ia.ConsumoContexto.caracteres()) +
-            com.ejemplo.chat.ia.Compactador.tokens(prompt.length)
+            com.ejemplo.chat.ia.Compactador.tokens(prompt.length) +
+            (if (Ajustes.apartados && desdeMotor > 0) 300 else 0)
         if (usado <= limite * 0.85) return null
         val total = historialBase().size
         val antes = total - 1 - desdeMotor
@@ -244,14 +275,112 @@ class ChatActivity : AppCompatActivity() {
         return desdeMotor >= total - 1
     }
 
-    /** Fragmentos de los mensajes que quedaron fuera del contexto y que tratan de lo que se pregunta ahora. */
+    /**
+     * Si lo que se pregunta encaja con un apartado que ya no está en el motor, se sigue su enlace y se añaden los mensajes
+     * originales; si no, se buscan fragmentos sueltos entre los mensajes que quedaron fuera.
+     */
     private fun recuerdosDeLoOmitido(consulta: String): String {
         if (!Ajustes.recuperarOmitido || desdeMotor <= 0) return ""
-        val fragmentos = com.ejemplo.chat.ia.Recuperador.buscar(historialBase().take(desdeMotor), consulta)
+        val base = historialBase()
+        if (Ajustes.apartados) {
+            val fuera = apartados.filter { it.hasta < desdeMotor }
+            val elegido = com.ejemplo.chat.ia.Apartados.mejor(fuera, consulta)
+            if (elegido != null) {
+                val n = apartados.indexOf(elegido) + 1
+                DebugLog.log("CTX", "enlace al apartado $n «${elegido.titulo}»")
+                return "[Apartado $n «${elegido.titulo}» de esta conversación (ya no está en tu memoria de trabajo):\n" +
+                    com.ejemplo.chat.ia.Apartados.abrir(elegido, base, 1_800) + "]"
+            }
+        }
+        val fragmentos = com.ejemplo.chat.ia.Recuperador.buscar(base.take(desdeMotor), consulta)
         if (fragmentos.isEmpty()) return ""
         DebugLog.log("CTX", "recuperados ${fragmentos.size} fragmentos de mensajes anteriores")
         return "[Datos de esta conversación que ya no están en tu memoria de trabajo; úsalos solo si vienen al caso:\n" +
             fragmentos.joinToString("\n") { "- ${if (it.rol == "u") "Usuario" else "Asistente"}: ${it.texto}" } + "]"
+    }
+
+    /** Libera contexto ya: solo se conservan los mensajes más recientes en el motor; el resto pasa a apartados. */
+    private fun compactarAhora() {
+        if (generando) { Toast.makeText(this, "Espera a que termine la respuesta", Toast.LENGTH_SHORT).show(); return }
+        if (modeloActual == null && modeloLlamaActual == null) { Toast.makeText(this, "Carga primero un modelo", Toast.LENGTH_SHORT).show(); return }
+        if (mensajes.size < 4) { Toast.makeText(this, "Todavía no hay nada que compactar", Toast.LENGTH_SHORT).show(); return }
+        lifecycleScope.launch {
+            try {
+                tvEstado.text = "Compactando el contexto…"
+                val antes = desdeMotor
+                forzarCompactacion = true
+                if (modeloLlamaActual != null) restaurarContextoLlama(excluirUltimo = false)
+                else motor.nuevaConversacion(historialTexto())
+                forzarCompactacion = false
+                render(null)
+                tvEstado.text = "Contexto compactado"
+                val movidos = (desdeMotor - antes).coerceAtLeast(0)
+                Toast.makeText(this@ChatActivity, if (movidos > 0) "Contexto liberado: $movidos mensajes pasan a apartados" else "Ya estaba compactado", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                forzarCompactacion = false
+                tvEstado.text = "No se pudo compactar: ${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
+    private fun agregarTarjetaApartado(a: com.ejemplo.chat.ia.Apartado) {
+        val n = apartados.indexOf(a) + 1
+        val tarjeta = TextView(this).apply {
+            text = "📝 Apartado $n · ${a.titulo}\nMensajes ${a.desde + 1}–${a.hasta + 1} · toca para ver el resumen"
+            textSize = 12f
+            setTextColor(Color.GRAY)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundResource(R.drawable.bg_model)
+            setOnClickListener { dialogoApartado(a) }
+        }
+        contenedor.addView(tarjeta)
+    }
+
+    private fun irAMensaje(indice: Int) {
+        val pos = posiciones[indice] ?: return
+        contenedor.getChildAt(pos)?.let { v -> scroll.post { scroll.smoothScrollTo(0, v.top) } }
+    }
+
+    private fun dialogoApartado(a: com.ejemplo.chat.ia.Apartado) {
+        val n = apartados.indexOf(a) + 1
+        val estado = if (a.hasta < desdeMotor) "ya no está en el contexto del modelo" else "todavía está en el contexto del modelo"
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Apartado $n · ${a.titulo}")
+            .setMessage("Mensajes ${a.desde + 1}–${a.hasta + 1} ($estado).\n\n${a.resumen.ifEmpty { "(sin resumen)" }}\n\nPalabras clave: ${a.palabras.joinToString(", ")}")
+            .setPositiveButton("Ir a los mensajes") { _, _ -> irAMensaje(a.desde) }
+            .setNeutralButton("Editar") { _, _ -> editarApartado(a) }
+            .setNegativeButton("Borrar") { _, _ ->
+                androidx.appcompat.app.AlertDialog.Builder(this).setMessage("¿Borrar el apartado $n? Los mensajes originales no se tocan.")
+                    .setPositiveButton("Borrar") { _, _ ->
+                        apartados.remove(a)
+                        try { almacen.guardarApartados(sesionId, apartados) } catch (_: Exception) {}
+                        render(null)
+                    }
+                    .setNegativeButton("Cancelar", null).show()
+            }
+            .show()
+    }
+
+    private fun editarApartado(a: com.ejemplo.chat.ia.Apartado) {
+        val titulo = EditText(this).apply { setText(a.titulo); hint = "Título"; setSingleLine() }
+        val resumen = EditText(this).apply {
+            setText(a.resumen); hint = "Resumen"; minLines = 4
+            gravity = Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(titulo); addView(resumen)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Editar apartado").setView(caja)
+            .setPositiveButton("Guardar") { _, _ ->
+                a.titulo = titulo.text.toString().trim().take(80).ifEmpty { a.titulo }
+                a.resumen = resumen.text.toString().trim().take(600)
+                try { almacen.guardarApartados(sesionId, apartados) } catch (_: Exception) {}
+                render(null)
+            }
+            .setNegativeButton("Cancelar", null).show()
     }
 
     /** Instrucciones del sistema (Ajustes): se anteponen al primer mensaje del usuario de la conversación. */
@@ -284,6 +413,8 @@ class ChatActivity : AppCompatActivity() {
         limpiarMensajes()
         sesionId = id
         mensajes.addAll(almacen.cargar(id))
+        apartados = almacen.cargarApartados(id).toMutableList()
+        sanearApartados()
         tituloSesion = almacen.tituloGuardado(id) ?: mensajes.firstOrNull { it.first == "u" }?.second
             ?.let { FormatoMensajes.visibleDeUsuario(it) }?.replace(Regex("\\s+"), " ")?.take(34) ?: "Nueva conversación"
         almacen.fijarActual(id)
@@ -298,6 +429,14 @@ class ChatActivity : AppCompatActivity() {
 
     private fun renderSidebar() {
         listaConversaciones.removeAllViews()
+        listaConversaciones.addView(TextView(this).apply {
+            text = "🧹 Compactar contexto ahora"
+            textSize = 14f
+            setTextColor(resolveTextColor())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setBackgroundResource(R.drawable.bg_model)
+            setOnClickListener { drawer.closeDrawer(GravityCompat.START); compactarAhora() }
+        })
         val files = almacen.archivosOrdenados()
         val fmt = SimpleDateFormat("d MMM · HH:mm", Locale.getDefault())
         val colorTexto = resolveTextColor()
@@ -441,7 +580,12 @@ class ChatActivity : AppCompatActivity() {
             empty.addView(subtitle)
             contenedor.addView(empty)
         }
-        mensajes.forEachIndexed { index, pair -> agregarBurbuja(pair.first, pair.second, false, index) }
+        posiciones.clear()
+        mensajes.forEachIndexed { index, pair ->
+            posiciones[index] = contenedor.childCount
+            agregarBurbuja(pair.first, pair.second, false, index)
+            apartados.filter { it.hasta == index }.forEach { agregarTarjetaApartado(it) }
+        }
         if (parcial != null) agregarBurbuja("m", parcial, true, mensajes.size)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -555,6 +699,7 @@ class ChatActivity : AppCompatActivity() {
         if (ultimoUsuario < 0) return
         if (modeloActual == null && modeloLlamaActual == null) return
         while (mensajes.size > ultimoUsuario + 1) mensajes.removeAt(mensajes.lastIndex)
+        sanearApartados()
         val guardado = mensajes[ultimoUsuario].second
         if (modeloLlamaActual != null) {
             lifecycleScope.launch {
@@ -995,12 +1140,30 @@ class ChatActivity : AppCompatActivity() {
         sb.append(pregunta)
         val guardado = sb.toString()
 
+        // Aviso si el mensaje ocupa casi todo el contexto: se quedaría sin sitio para la respuesta.
+        val p = perfilContexto()
+        val libre = p.ventana - p.reservaRespuesta - p.tokensFijos - 400
+        val tokens = com.ejemplo.chat.ia.Compactador.tokens(FormatoMensajes.paraModelo(guardado).length)
+        if (Ajustes.compactarContexto && libre > 0 && tokens > libre * 0.6) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Mensaje muy grande")
+                .setMessage("Este mensaje ocupa unos $tokens tokens y al modelo le caben unos $libre entre conversación y respuesta, así que puede quedarse sin sitio para responder.\n\n" +
+                    "Para archivos largos es mejor guardarlos en Conocimiento (Ajustes) y que el asistente los consulte por partes.")
+                .setPositiveButton("Enviar igualmente") { _, _ -> completarEnvio(guardado) }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return true
+        }
+        completarEnvio(guardado)
+        return true
+    }
+
+    private fun completarEnvio(guardado: String) {
         etMensaje.setText("")
         quitarAdjuntos()
         mensajes.add("u" to guardado)
         render(null)
         generarDesde(guardado, guardar = true)
-        return true
     }
 
     private fun detenerGeneracion() {
@@ -1096,7 +1259,10 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val sinHistorial = compactarSiHaceFalta(prompt)
-                var promptFinal = if (sinHistorial == true && !esPrimero) (if (desdeMotor > 0) notaOmitidos() + "\n\n" else "") + conSistema(prompt) else prompt
+                com.ejemplo.chat.ia.ConversacionActual.fijar(apartados, historialBase())
+                // Si el motor no tiene historial (se vació al compactar), este mensaje lleva las instrucciones y el aviso.
+                val motorVacio = sinHistorial == true || (desdeMotor > 0 && desdeMotor >= mensajes.size - 1)
+                var promptFinal = if (motorVacio && !esPrimero) (if (desdeMotor > 0) notaOmitidos() + "\n\n" else "") + conSistema(prompt) else prompt
                 val recuerdos = recuerdosDeLoOmitido(FormatoMensajes.visibleDeUsuario(guardado))
                 if (recuerdos.isNotEmpty()) promptFinal = recuerdos + "\n\n" + promptFinal
                 if (modeloLlamaActual != null) generarLlama(promptFinal) else generarLiteRT(promptFinal, ruta)
