@@ -107,6 +107,11 @@ object Ajustes {
         get() = bool("recuperar_omitido", true)
         set(v) { p().edit().putBoolean("recuperar_omitido", v).apply() }
 
+    /** Al compactar, los mensajes que salen del contexto pasan a apartados (resumen + enlace a los originales). */
+    var apartados: Boolean
+        get() = bool("apartados", true)
+        set(v) { p().edit().putBoolean("apartados", v).apply() }
+
     // ── Memoria ─────────────────────────────────────────────────────────────────────────────────
     const val MAX_MEMORIA = 1500
     var memoriaActiva: Boolean
